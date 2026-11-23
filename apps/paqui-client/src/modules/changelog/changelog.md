@@ -1,5 +1,9 @@
 # Novedades de Paqui
 
+## 2026-11-23
+
+- Toca el **número de factura** para cambiarlo. Puedes hacerlo solo para esa factura o seguir contando desde ahí. Que empezar por el 0020 tampoco es pecado.
+
 ## 2026-11-06
 
 - Al guardar una **proforma** te pregunto qué hacemos: la envío por email, la descargas o la dejamos guardada. Y ahora lleva su marca bien grande, que nadie la confunda con una factura.

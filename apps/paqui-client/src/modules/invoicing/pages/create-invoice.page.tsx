@@ -13,6 +13,7 @@ import { getDocumentLocale } from '@/modules/i18n/document-locale';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { getContactPricesQueryKey } from '@/modules/pricing/components/contact-price-list-field';
 import { fetchContactPrices } from '@/modules/pricing/pricing.services';
+import { useI18nApiErrors } from '@/modules/shared/http/composables/i18n-api-errors';
 import { queryClient } from '@/modules/shared/query/query-client';
 import { cn } from '@/modules/shared/style/cn';
 import { useUnsavedChangesGuard } from '@/modules/shared/unsaved-changes';
@@ -82,6 +83,7 @@ function SectionTitle(props: { children?: string }) {
 // delivery notes) and saved instead of issued
 export function CreateInvoicePage(props: { isProforma?: boolean }) {
   const { t } = useI18n();
+  const { getErrorMessage } = useI18nApiErrors();
   const params = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -102,6 +104,11 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
 
   const [customerId, setCustomerId] = createSignal('');
   const [seriesId, setSeriesId] = createSignal('');
+  const [requestedNumber, setRequestedNumber] = createSignal<number | null>(null);
+  const [restartNumbering, setRestartNumbering] = createSignal(false);
+  const [numberDialogOpen, setNumberDialogOpen] = createSignal(false);
+  const [numberInput, setNumberInput] = createSignal('');
+  const validNumber = () => /^\d+$/.test(numberInput()) && Number(numberInput()) >= 1 && Number(numberInput()) <= 999_999_999;
   const [salesRepresentativeId, setSalesRepresentativeId] = createSignal('');
   const [issueDate, setIssueDate] = createSignal(today());
   const [hasDueDate, setHasDueDate] = createSignal(false);
@@ -130,7 +137,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
 
   // Leaving a draft with changes asks first
   const leaveGuard = useUnsavedChangesGuard({
-    snapshot: () => ({ customerId: customerId(), seriesId: seriesId(), salesRepresentativeId: salesRepresentativeId(), issueDate: issueDate(), dueDate: hasDueDate() ? dueDate() : null, paymentMethod: paymentMethod(), currency: currency(), templateId: templateId(), withholdingRateBps: withholdingRateBps(), equivalenceSurcharge: equivalenceSurcharge(), notes: notes(), items: items(), deliveryNotes: deliveryNotes().map(({ id }) => id) }),
+    snapshot: () => ({ requestedNumber: requestedNumber(), restartNumbering: restartNumbering(), customerId: customerId(), seriesId: seriesId(), salesRepresentativeId: salesRepresentativeId(), issueDate: issueDate(), dueDate: hasDueDate() ? dueDate() : null, paymentMethod: paymentMethod(), currency: currency(), templateId: templateId(), withholdingRateBps: withholdingRateBps(), equivalenceSurcharge: equivalenceSurcharge(), notes: notes(), items: items(), deliveryNotes: deliveryNotes().map(({ id }) => id) }),
   });
 
   let loadedInvoiceId: string | undefined;
@@ -143,6 +150,8 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     loadedInvoiceId = invoice.id;
     setCustomerId(invoice.customerId);
     setSeriesId(invoice.seriesId ?? '');
+    setRequestedNumber(invoice.requestedNumber ?? null);
+    setRestartNumbering(invoice.restartNumbering ?? false);
     setSalesRepresentativeId(invoice.salesRepresentativeId ?? '');
     setIssueDate(invoice.issueDate.toISOString().slice(0, 10));
     setHasDueDate(invoice.dueDate !== null);
@@ -215,6 +224,21 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     const series = seriesQuery.data?.series ?? [];
     return series.find(item => item.id === seriesId()) ?? series.find(item => item.isDefault) ?? series[0];
   };
+  const openNumberDialog = () => {
+    const series = selectedSeries();
+    setNumberInput(String(requestedNumber() ?? series?.nextNumber ?? 1).padStart(series?.padding ?? 4, '0'));
+    setNumberDialogOpen(true);
+  };
+  const applyNumber = (restart: boolean) => {
+    if (!validNumber()) {
+      return;
+    }
+    setRequestedNumber(Number(numberInput()));
+    setRestartNumbering(restart);
+    setSeriesId(selectedSeries()?.id ?? '');
+    setNumberDialogOpen(false);
+  };
+
   const invoiceNumber = () => {
     if (isProforma()) {
       return null;
@@ -226,7 +250,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     }
 
     const series = selectedSeries();
-    return series ? `${series.prefix}${String(series.nextNumber).padStart(series.padding, '0')}` : null;
+    return series ? `${series.prefix}${String(requestedNumber() ?? series.nextNumber).padStart(series.padding, '0')}` : null;
   };
 
   const editorTitle = () => {
@@ -236,6 +260,15 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
 
     return invoiceNumber() ?? t('invoicing.editor.new-title');
   };
+
+  const numberTitle = () => (
+    <Show when={!isProforma() && selectedSeries()} fallback={editorTitle()}>
+      <button type="button" class="inline-flex items-center gap-2 rounded hover:text-primary focus-visible:outline focus-visible:outline-2" onClick={openNumberDialog} aria-label={t('invoicing.number.edit')}>
+        {editorTitle()}
+        <span class="i-tabler-pencil size-4 shrink-0 text-muted-foreground" />
+      </button>
+    </Show>
+  );
 
   const selectCustomer = (customer: Contact) => {
     if (customer.id !== customerId()) {
@@ -285,6 +318,8 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
   }));
 
   const buildDraft = (): InvoiceDraftInput => ({
+    requestedNumber: isProforma() ? null : requestedNumber(),
+    restartNumbering: !isProforma() && restartNumbering(),
     customerId: customerId(),
     isProforma: isProforma(),
     seriesId: isProforma() ? null : seriesId() || null,
@@ -321,6 +356,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     onSuccess: ({ invoice }, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['invoicing', params.organizationId, 'invoices'] });
       if (variables.issue) {
+        void queryClient.invalidateQueries({ queryKey: ['invoicing', params.organizationId, 'series'] });
         leaveGuard.markSaved();
         setIssuedInvoice(invoice);
         return;
@@ -328,7 +364,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
       createToast({ type: 'success', message: t(isProforma() ? 'invoicing.proformas.toast.saved' : 'invoicing.editor.toast.draft-saved') });
       leaveGuard.afterSave(() => navigate(returnHref()));
     },
-    onError: () => createToast({ type: 'error', message: t('invoicing.editor.toast.error') }),
+    onError: error => createToast({ type: 'error', message: getErrorMessage({ error, defaultMessage: t('invoicing.editor.toast.error') }) }),
   }));
 
   const finishProformaMutation = createMutation(() => ({
@@ -351,7 +387,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
       }
     },
     onSuccess: () => leaveGuard.afterSave(() => navigate(returnHref())),
-    onError: () => createToast({ type: 'error', message: t('invoicing.editor.toast.error') }),
+    onError: error => createToast({ type: 'error', message: getErrorMessage({ error, defaultMessage: t('invoicing.editor.toast.error') }) }),
   }));
 
   const sendMutation = createMutation(() => ({
@@ -468,7 +504,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
         class="md:hidden"
         backHref={returnHref()}
         backLabel={t('invoicing.editor.back')}
-        title={editorTitle()}
+        title={numberTitle()}
         secondaryActions={[{ label: t('invoicing.editor.preview'), icon: 'i-tabler-eye', disabled: !canSubmit(), isLoading: previewMutation.isPending, onSelect: () => previewMutation.mutate() }]}
         actions={(
           <>
@@ -491,7 +527,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
               <Button as={A} href={returnHref()} variant="ghost" size="icon-sm" class="-ml-2 text-muted-foreground" aria-label={t('invoicing.editor.back')}>
                 <div class="i-tabler-arrow-left size-4" />
               </Button>
-              <h1 class="truncate text-[28px] font-semibold tracking-tight">{editorTitle()}</h1>
+              <h1 class="truncate text-[28px] font-semibold tracking-tight">{numberTitle()}</h1>
               <Show when={!isProforma()}>
                 <Badge variant="secondary">{t('invoicing.status.draft')}</Badge>
               </Show>
@@ -775,7 +811,11 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
                       <SimpleSelect
                         triggerClass="h-10"
                         value={seriesId()}
-                        onChange={setSeriesId}
+                        onChange={(value) => {
+                          setSeriesId(value);
+                          setRequestedNumber(null);
+                          setRestartNumbering(false);
+                        }}
                         options={[
                           { value: '', label: t('invoicing.editor.series.default') },
                           ...(seriesQuery.data?.series ?? []).map(series => ({ value: series.id, label: `${series.name} · ${series.prefix}` })),
@@ -868,6 +908,28 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
           />
         </aside>
       </div>
+
+      <Dialog open={numberDialogOpen()} onOpenChange={setNumberDialogOpen}>
+        <DialogContent class="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('invoicing.number.edit')}</DialogTitle>
+            <DialogDescription>{t('invoicing.number.description')}</DialogDescription>
+          </DialogHeader>
+          <label class="space-y-2">
+            <span class="text-sm font-medium">{t('invoicing.number.label')}</span>
+            <div class="flex items-center gap-2">
+              <span class="text-muted-foreground">{selectedSeries()?.prefix}</span>
+              <input class="h-10 w-full rounded-md border bg-background px-3" inputmode="numeric" value={numberInput()} onInput={event => setNumberInput(event.currentTarget.value)} aria-invalid={!validNumber()} />
+            </div>
+          </label>
+          <Show when={!validNumber()}><p class="text-sm text-destructive">{t('invoicing.number.invalid')}</p></Show>
+          <p class="text-sm text-muted-foreground">{t('invoicing.number.hint')}</p>
+          <div class="flex flex-col gap-2">
+            <Button variant="outline" disabled={!validNumber()} onClick={() => applyNumber(false)}>{t('invoicing.number.only')}</Button>
+            <Button disabled={!validNumber()} onClick={() => applyNumber(true)}>{t('invoicing.number.restart')}</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={issuedInvoice() !== null}

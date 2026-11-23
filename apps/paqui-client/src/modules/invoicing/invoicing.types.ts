@@ -91,6 +91,8 @@ export type InvoiceItemInput = {
 };
 
 export type InvoiceDraftInput = {
+  requestedNumber?: number | null;
+  restartNumbering?: boolean;
   customerId: string;
   seriesId?: string | null;
   salesRepresentativeId?: string | null;
@@ -116,6 +118,8 @@ export type InvoiceDraftInput = {
 export type InvoiceDeliveryNote = { id: string; number: string | null; date: Date };
 
 export type Invoice = {
+  requestedNumber?: number | null;
+  restartNumbering?: boolean;
   id: string;
   organizationId: string;
   customerId: string;

@@ -1,6 +1,6 @@
 import type { Migration } from './migrations.types';
-
 import { postgresInitialSchemaMigration } from './list/0001-postgres-initial-schema.migration';
+
 import { entityCustomPropertiesMigration } from './list/0002-entity-custom-properties.migration';
 import { contactsMigration } from './list/0003-contacts.migration';
 import { invoiceWithholdingMigration } from './list/0004-invoice-withholding.migration';
@@ -36,6 +36,7 @@ import { purchaseItemPreciseUnitPriceMigration } from './list/0033-purchase-item
 import { optionalInvoiceDueDateMigration } from './list/0034-optional-invoice-due-date.migration';
 import { proformaInvoicesMigration } from './list/0035-proforma-invoices.migration';
 import { userLastSeenChangelogMigration } from './list/0036-user-last-seen-changelog.migration';
+import { invoiceNumberChoiceMigration } from './list/0037-invoice-number-choice.migration';
 
 export const migrations: Migration[] = [
   postgresInitialSchemaMigration,
@@ -74,4 +75,5 @@ export const migrations: Migration[] = [
   optionalInvoiceDueDateMigration,
   proformaInvoicesMigration,
   userLastSeenChangelogMigration,
+  invoiceNumberChoiceMigration,
 ];

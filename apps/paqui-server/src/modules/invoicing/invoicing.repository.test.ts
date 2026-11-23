@@ -14,6 +14,73 @@ import { invoiceEventsTable, invoiceSeriesTable, verifactuRecordsTable } from '.
 import { createVerifactuRepository } from './verifactu.repository';
 
 describe('invoicing repository', () => {
+  test.each([false, true])('reserves a chosen number and only restarts the counter when requested (%s)', async (restartNumbering) => {
+    const { db } = await createTestDatabase();
+    const repository = createInvoicingRepository({ db });
+
+    await repository.upsertFiscalProfile({
+      organizationId: 'organization-1',
+      profile: {
+        legalName: 'Paqui SL',
+        taxId: 'B12345678',
+        email: 'billing@paqui.test',
+        addressLine1: null,
+        addressLine2: null,
+        postalCode: null,
+        city: null,
+        region: null,
+        country: 'ES',
+        currency: 'EUR',
+        locale: 'es-ES',
+        paymentTermsDays: 30,
+        defaultNotes: null,
+        defaultTerms: null,
+        templateId: 'minimal',
+        defaultWithholdingRateBps: 0,
+        vatRegime: 'general' as const,
+        incomeTaxMethod: 'direct_simplified' as const,
+      },
+    });
+    const { contact: customer } = await createContactsRepository({ db }).createContact({ organizationId: 'organization-1', contact: createTestContactInput({ name: 'Acme SL', email: 'billing@acme.test', isCustomer: true }) });
+    const foldersRepository = createDocumentFoldersRepository({ db });
+    const { folders } = await foldersRepository.listFolders({ organizationId: 'organization-1' });
+    expect(folders).toHaveLength(1);
+    expect(folders[0]).toMatchObject({ contactId: customer.id, name: 'Acme SL', kind: 'contact', documentsCount: 0 });
+    const { invoice: draft } = await repository.createInvoice({
+      organizationId: 'organization-1',
+      userId: 'user-1',
+      draft: {
+        requestedNumber: 20,
+        restartNumbering,
+        customerId: customer.id,
+        issueDate: new Date('2026-10-13T00:00:00.000Z'),
+        dueDate: new Date('2026-11-12T00:00:00.000Z'),
+        currency: 'EUR',
+        notes: null,
+        terms: null,
+        templateId: 'minimal',
+        withholdingRateBps: 0,
+        items: [{ description: 'Service', quantityMillis: 1_000, unitPriceMinor: 10_000, taxRateBps: 2_100, discountRateBps: 0 }],
+      },
+    });
+
+    const args = { organizationId: 'organization-1', invoiceId: draft!.id, userId: 'user-1' };
+    expect(draft).toMatchObject({ requestedNumber: 20, restartNumbering });
+    expect((await repository.reserveInvoiceNumber(args)).invoice?.number).toBe('INV-0020');
+    expect((await repository.reserveInvoiceNumber(args)).invoice?.number).toBe('INV-0020');
+    const { series } = await repository.listSeries({ organizationId: 'organization-1' });
+    expect(series[0]?.nextNumber).toBe(restartNumbering ? 21 : 1);
+    const duplicate = await repository.createInvoice({
+      organizationId: 'organization-1',
+      userId: 'user-1',
+      draft: { customerId: customer.id, seriesId: series[0]!.id, requestedNumber: 20, issueDate: new Date(), dueDate: null, currency: 'EUR', templateId: 'minimal', withholdingRateBps: 0, items: [{ description: 'Service', quantityMillis: 1000, unitPriceMinor: 100, taxRateBps: 0, discountRateBps: 0 }] },
+    });
+    await expect(repository.reserveInvoiceNumber({ ...args, invoiceId: duplicate.invoice!.id })).rejects.toThrow();
+    await db.update(invoiceSeriesTable).set({ nextNumber: 20 }).where(eq(invoiceSeriesTable.id, series[0]!.id));
+    await repository.updateInvoice({ ...args, invoiceId: duplicate.invoice!.id, draft: { customerId: customer.id, seriesId: series[0]!.id, requestedNumber: null, issueDate: new Date(), dueDate: null, currency: 'EUR', templateId: 'minimal', withholdingRateBps: 0, items: [{ description: 'Service', quantityMillis: 1000, unitPriceMinor: 100, taxRateBps: 0, discountRateBps: 0 }] } });
+    expect((await repository.reserveInvoiceNumber({ ...args, invoiceId: duplicate.invoice!.id })).invoice?.number).toBe('INV-0021');
+  });
+
   test('keeps numbering and finalization idempotent across retries', async () => {
     const { db } = await createTestDatabase();
     const repository = createInvoicingRepository({ db });

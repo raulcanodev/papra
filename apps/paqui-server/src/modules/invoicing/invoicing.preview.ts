@@ -37,7 +37,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { d
   const totals = calculateInvoiceTotals({ items: draft.items, withholdingRateBps: draft.withholdingRateBps, equivalenceSurcharge });
 
   const pdf = await renderInvoicePdf({
-    number: issuingSeries ? formatInvoiceNumber(issuingSeries) : null,
+    number: issuingSeries ? formatInvoiceNumber({ ...issuingSeries, nextNumber: draft.requestedNumber ?? issuingSeries.nextNumber }) : null,
     issueDate: draft.issueDate,
     dueDate: draft.dueDate,
     currency: draft.currency,
@@ -55,7 +55,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { d
     items: draft.items,
   });
 
-  return { pdf, number: issuingSeries ? formatInvoiceNumber(issuingSeries) : null };
+  return { pdf, number: issuingSeries ? formatInvoiceNumber({ ...issuingSeries, nextNumber: draft.requestedNumber ?? issuingSeries.nextNumber }) : null };
 }
 
 /**

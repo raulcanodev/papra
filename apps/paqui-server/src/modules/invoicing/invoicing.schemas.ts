@@ -86,6 +86,8 @@ export const invoiceItemSchema = z.object({
 });
 
 export const invoiceDraftSchema = z.object({
+  requestedNumber: z.number().int().min(1).max(999_999_999).nullable().optional(),
+  restartNumbering: z.boolean().optional(),
   customerId: z.string().trim().min(1),
   seriesId: z.string().trim().min(1).optional().nullable(),
   salesRepresentativeId: z.string().trim().min(1).optional().nullable(),

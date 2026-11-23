@@ -247,7 +247,7 @@ function getDraftInstalments({ draft, payableMinor }: { draft: InvoiceDraftInput
 
 // What a proforma leaves out of an invoice: no series, nothing to collect and no delivery notes taken from the pending ones
 function getProformaDraft(draft: InvoiceDraftInput): InvoiceDraftInput {
-  return { ...draft, seriesId: null, dueDate: null, instalments: undefined, deliveryNoteIds: undefined };
+  return { ...draft, requestedNumber: null, restartNumbering: false, seriesId: null, dueDate: null, instalments: undefined, deliveryNoteIds: undefined };
 }
 
 async function createInvoice({ db, organizationId, draft: rawDraft, userId }: { db: Database; organizationId: string; draft: InvoiceDraftInput; userId: string }) {
@@ -407,7 +407,7 @@ async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId }: {
   const [salesRepresentative] = invoice.salesRepresentativeId !== null ? await db.select().from(contactsTable).where(and(eq(contactsTable.id, invoice.salesRepresentativeId), eq(contactsTable.organizationId, organizationId))).limit(1) : [];
 
   await db.transaction(async (tx) => {
-    const [currentInvoice] = await tx.select({ status: invoicesTable.status }).from(invoicesTable).where(and(eq(invoicesTable.id, invoiceId), eq(invoicesTable.organizationId, organizationId))).limit(1);
+    const [currentInvoice] = await tx.select().from(invoicesTable).where(and(eq(invoicesTable.id, invoiceId), eq(invoicesTable.organizationId, organizationId))).limit(1).for('update');
     if (!currentInvoice) {
       throw createInvoiceNotFoundError();
     }
@@ -418,11 +418,23 @@ async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId }: {
       throw createInvoiceNotIssuableError();
     }
 
-    const [series] = await tx.select().from(invoiceSeriesTable).where(and(eq(invoiceSeriesTable.id, seriesId), eq(invoiceSeriesTable.organizationId, organizationId))).limit(1);
+    const [series] = await tx.select().from(invoiceSeriesTable).where(and(eq(invoiceSeriesTable.id, seriesId), eq(invoiceSeriesTable.organizationId, organizationId))).limit(1).for('update');
     if (!series) {
       throw createInvoiceNotIssuableError();
     }
-    const number = formatInvoiceNumber(series);
+    let nextNumber = currentInvoice.requestedNumber ?? series.nextNumber;
+    let number = formatInvoiceNumber({ ...series, nextNumber });
+    while (true) {
+      const [taken] = await tx.select({ id: invoicesTable.id }).from(invoicesTable).where(and(eq(invoicesTable.organizationId, organizationId), eq(invoicesTable.number, number))).limit(1);
+      if (!taken) {
+        break;
+      }
+      if (currentInvoice.requestedNumber !== null) {
+        throw createInvoiceNumberTakenError();
+      }
+      nextNumber += 1;
+      number = formatInvoiceNumber({ ...series, nextNumber });
+    }
     const [reserved] = await tx.update(invoicesTable).set({
       seriesId: series.id,
       number,
@@ -436,7 +448,9 @@ async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId }: {
     if (!reserved) {
       return;
     }
-    await tx.update(invoiceSeriesTable).set({ nextNumber: series.nextNumber + 1, updatedAt: new Date() }).where(eq(invoiceSeriesTable.id, series.id));
+    if (currentInvoice.requestedNumber === null || currentInvoice.restartNumbering) {
+      await tx.update(invoiceSeriesTable).set({ nextNumber: nextNumber + 1, updatedAt: new Date() }).where(eq(invoiceSeriesTable.id, series.id));
+    }
     await tx.insert(invoiceEventsTable).values({ invoiceId, organizationId, userId, type: 'number_reserved', metadata: JSON.stringify({ number }), createdAt: new Date() });
   });
   return getInvoice({ db, organizationId, invoiceId });

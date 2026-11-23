@@ -105,6 +105,8 @@ export const invoicesTable = pgTable('invoices', {
   documentId: text('document_id').references(() => documentsTable.id, { onDelete: 'set null', onUpdate: 'cascade' }),
   status: text('status').notNull().default('draft'),
   number: text('number'),
+  requestedNumber: integer('requested_number'),
+  restartNumbering: boolean('restart_numbering').notNull().default(false),
   issueDate: timestamp('issue_date', { mode: 'date', withTimezone: true, precision: 3 }).notNull(),
   dueDate: timestamp('due_date', { mode: 'date', withTimezone: true, precision: 3 }),
   currency: text('currency').notNull().default('EUR'),
