@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import PDFDocument from 'pdfkit';
+import { describe, expect, test, vi } from 'vitest';
 import { createInMemoryDatabase } from '../../app/database/database.test-utils';
 import { createServer } from '../../app/server';
 import { createTestServerDependencies } from '../../app/server.test-utils';
@@ -19,9 +20,9 @@ async function setupApp() {
 
   const { app } = createServer(createTestServerDependencies({ db, config: overrideConfig({ env: 'test' }) }));
 
-  const request = async ({ path, method = 'GET', body }: { path: string; method?: string; body?: unknown }) => app.request(
+  const request = async ({ path, method = 'GET', body, locale }: { path: string; method?: string; body?: unknown; locale?: string }) => app.request(
     `/api/organizations/${ORG_ID}${path}`,
-    { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) },
+    { method, headers: { 'Content-Type': 'application/json', ...(locale !== undefined ? { 'Accept-Language': locale } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) },
     { loggedInUserId: USER_ID },
   );
   const json = async <T>(response: Response) => response.json() as Promise<T>;
@@ -37,6 +38,34 @@ async function setupApp() {
 }
 
 describe('proformas e2e', () => {
+  test('preview and downloaded proformas follow the app language over an English fiscal profile', async () => {
+    const { request, draft, createProforma } = await setupApp();
+    await request({ path: '/invoicing/profile', method: 'PUT', body: { legalName: 'Frutas SL', locale: 'en' } });
+    const proforma = await createProforma();
+    const text = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      for (const options of [
+        { path: '/invoicing/invoices/preview', method: 'POST', body: draft },
+        { path: `/invoicing/invoices/${proforma.id}/pdf` },
+      ]) {
+        text.mockClear();
+        const response = await request({ ...options, locale: 'es' });
+        expect(response.status).toBe(200);
+        const printed = text.mock.calls.map(call => call[0]).join('\n');
+        expect(printed).toContain('FACTURA');
+        expect(printed).toContain('EMISOR');
+        expect(printed).toContain('Emisión');
+        expect(printed).not.toContain('INVOICE');
+        expect(printed).not.toContain('Issued');
+      }
+      text.mockClear();
+      await request({ path: '/invoicing/invoices/preview', method: 'POST', body: draft, locale: 'en' });
+      expect(text.mock.calls.map(call => call[0]).join('\n')).toContain('INVOICE');
+    } finally {
+      text.mockRestore();
+    }
+  });
+
   test('a proforma takes no number, no due date and nothing to collect, and is left out of the invoices', async () => {
     const { request, createProforma, listInvoices } = await setupApp();
 

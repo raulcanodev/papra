@@ -17,7 +17,7 @@ export function getPreviewWatermark({ locale }: { locale: string | null | undefi
  * The PDF the invoice would be if issued now, from the form as it is (nothing is saved): the same layout, the seller,
  * the customer, the branding and the number it would take, with a big watermark so it is never sent as the real one.
  */
-export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { db: Database; organizationId: string; draft: InvoiceDraftInput }) {
+export async function renderInvoicePreviewPdf({ db, organizationId, draft, locale }: { db: Database; organizationId: string; draft: InvoiceDraftInput; locale?: string }) {
   const invoicingRepository = createInvoicingRepository({ db });
   const contactsRepository = createContactsRepository({ db });
 
@@ -37,6 +37,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { d
   const totals = calculateInvoiceTotals({ items: draft.items, withholdingRateBps: draft.withholdingRateBps, equivalenceSurcharge });
 
   const pdf = await renderInvoicePdf({
+    locale,
     number: issuingSeries ? formatInvoiceNumber({ ...issuingSeries, nextNumber: draft.requestedNumber ?? issuingSeries.nextNumber }) : null,
     issueDate: draft.issueDate,
     dueDate: draft.dueDate,
@@ -46,7 +47,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { d
     notes: draft.notes ?? profile?.defaultNotes ?? null,
     terms: draft.terms ?? profile?.defaultTerms ?? null,
     templateId: draft.templateId,
-    watermark: draft.isProforma === true ? null : getPreviewWatermark({ locale: profile?.locale }),
+    watermark: draft.isProforma === true ? null : getPreviewWatermark({ locale: locale ?? profile?.locale ?? 'es-ES' }),
     isProforma: draft.isProforma === true,
     sellerSnapshot: profile ? JSON.stringify(profile) : null,
     customerSnapshot: JSON.stringify(customer),
@@ -62,7 +63,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft }: { d
  * The PDF of a saved proforma. Nothing is frozen on it, it can still change until it has its invoice: it is drawn with
  * the seller and the customer as they are now, so it needs the fiscal profile to say who it comes from.
  */
-export async function renderProformaPdf({ db, organizationId, invoice }: { db: Database; organizationId: string; invoice: StoredProforma }) {
+export async function renderProformaPdf({ db, organizationId, invoice, locale }: { db: Database; organizationId: string; invoice: StoredProforma; locale?: string }) {
   const invoicingRepository = createInvoicingRepository({ db });
   const [{ profile }, { branding }, salesRepresentative] = await Promise.all([
     invoicingRepository.getFiscalProfile({ organizationId }),
@@ -76,6 +77,7 @@ export async function renderProformaPdf({ db, organizationId, invoice }: { db: D
 
   return renderInvoicePdf({
     ...invoice,
+    locale,
     number: null,
     isProforma: true,
     sellerSnapshot: JSON.stringify(profile),

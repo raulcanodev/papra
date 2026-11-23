@@ -39,7 +39,7 @@ export function createInvoicingRepository({ db }: { db: Database }) {
     createInvoice: async (args: { organizationId: string; draft: InvoiceDraftInput; userId: string }) => createInvoice({ db, ...args }),
     importIssuedInvoice: async (args: { organizationId: string; input: ImportedInvoiceInput; userId: string }) => importIssuedInvoice({ db, ...args }),
     updateInvoice: async (args: { organizationId: string; invoiceId: string; draft: InvoiceDraftInput; userId: string }) => updateInvoice({ db, ...args }),
-    reserveInvoiceNumber: async (args: { organizationId: string; invoiceId: string; userId: string }) => reserveInvoiceNumber({ db, ...args }),
+    reserveInvoiceNumber: async (args: { organizationId: string; invoiceId: string; userId: string; locale?: string }) => reserveInvoiceNumber({ db, ...args }),
     finalizeInvoice: async (args: { organizationId: string; invoiceId: string; documentId: string; userId: string }) => finalizeInvoice({ db, ...args }),
     markInvoiceSent: async (args: { organizationId: string; invoiceId: string; userId: string; recipient: string }) => markInvoiceSent({ db, ...args }),
     markInvoicePaid: async (args: { organizationId: string; invoiceId: string; userId: string }) => markInvoicePaid({ db, ...args }),
@@ -386,7 +386,7 @@ async function setInvoiceDeliveryNotes({ db, organizationId, invoiceId, customer
   }
 }
 
-async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId }: { db: Database; organizationId: string; invoiceId: string; userId: string }) {
+async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId, locale }: { db: Database; organizationId: string; invoiceId: string; userId: string; locale?: string }) {
   const { invoice } = await getInvoice({ db, organizationId, invoiceId });
   if (!invoice) {
     throw createInvoiceNotFoundError();
@@ -439,7 +439,7 @@ async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId }: {
       seriesId: series.id,
       number,
       status: 'issuing',
-      sellerSnapshot: JSON.stringify(profile),
+      sellerSnapshot: JSON.stringify({ ...profile, locale: locale ?? profile.locale }),
       customerSnapshot: JSON.stringify(invoice.customer),
       salesRepresentativeSnapshot: salesRepresentative ? JSON.stringify(salesRepresentative) : null,
       brandingSnapshot: branding ? JSON.stringify(branding) : null,

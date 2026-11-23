@@ -17,6 +17,12 @@ export async function apiClient<T, R extends ResponseType = 'json'>({
     ...rest,
   };
 
+  if (path.includes('/invoicing/') && typeof document !== 'undefined' && document.documentElement.lang) {
+    const headers = new Headers(requestConfig.headers as HeadersInit | undefined);
+    headers.set('Accept-Language', document.documentElement.lang);
+    requestConfig.headers = headers;
+  }
+
   const [response, error] = await safely(httpClient<T, R>(requestConfig));
 
   if (isHttpErrorWithStatusCode({ error, statusCode: 401 })) {

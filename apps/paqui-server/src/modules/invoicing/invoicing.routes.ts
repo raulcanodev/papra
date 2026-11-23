@@ -21,7 +21,7 @@ import { collectStreamToFile } from '../shared/streams/stream.convertion';
 import { legacyValidateJsonBody, legacyValidateParams, legacyValidateQuery } from '../shared/validation/validation.legacy';
 import { createInvoiceEmailRequiredError, createInvoiceNotFoundError, createInvoiceNotIssuableError } from './invoicing.errors';
 import { getInvoicePayableMinor } from './invoicing.models';
-import { getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
+import { getInvoiceLabels, getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
 import { renderInvoicePreviewPdf, renderProformaPdf } from './invoicing.preview';
 import { createInvoicingRepository } from './invoicing.repository';
 import { fiscalProfileSchema, importedInvoiceSchema, invoiceBrandingSchema, invoiceDraftSchema, invoiceListQuerySchema, invoiceSeriesSchema, productBodySchema, productListQuerySchema, taxRateSchema } from './invoicing.schemas';
@@ -148,7 +148,7 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
   app.post('/api/organizations/:organizationId/invoicing/invoices/preview', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(z.object({ organizationId: organizationIdSchema })), legacyValidateJsonBody(invoiceDraftSchema), async (context) => {
     const { organizationId } = context.req.valid('param');
     await authorizeMember({ context, db, organizationId });
-    const { pdf, number } = await renderInvoicePreviewPdf({ db, organizationId, draft: context.req.valid('json') });
+    const { pdf, number } = await renderInvoicePreviewPdf({ db, organizationId, draft: context.req.valid('json'), locale: getRequestInvoiceLocale(context) });
     return context.body(new Uint8Array(pdf), 200, {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="${safeFileName(`${number ?? (context.req.valid('json').isProforma === true ? 'proforma' : 'invoice')}-preview.pdf`)}"`,
@@ -216,7 +216,7 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
     const { organizationId, resourceId: invoiceId } = context.req.valid('param');
     const { userId } = getUser({ context });
     await authorizeMember({ context, db, organizationId });
-    return context.json(await issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId }));
+    return context.json(await issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId, locale: getRequestInvoiceLocale(context) }));
   });
 
   app.get('/api/organizations/:organizationId/invoicing/invoices/:resourceId/pdf', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(resourceParams), async (context) => {
@@ -229,7 +229,7 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
     if (invoice.status === 'draft') {
       throw createInvoiceNotIssuableError();
     }
-    const { file } = await getInvoiceFile({ routeContext, organizationId, invoice });
+    const { file } = await getInvoiceFile({ routeContext, organizationId, invoice, locale: getRequestInvoiceLocale(context) });
     return context.body(new Uint8Array(file.content), 200, {
       'Content-Type': file.contentType,
       'Content-Disposition': `attachment; filename="${safeFileName(file.filename)}"`,
@@ -247,23 +247,24 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
       throw createInvoiceNotFoundError();
     }
     if (invoice.status === 'draft' || invoice.status === 'issuing') {
-      ({ invoice } = await issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId }));
+      ({ invoice } = await issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId, locale: getRequestInvoiceLocale(context) }));
     }
     const recipient = invoice?.customer?.email;
     if (recipient === null || recipient === undefined || recipient === '') {
       throw createInvoiceEmailRequiredError();
     }
-    const { file } = await getInvoiceFile({ routeContext, organizationId, invoice: invoice! });
+    const { file } = await getInvoiceFile({ routeContext, organizationId, invoice: invoice!, locale: getRequestInvoiceLocale(context) });
     const number = invoice!.number ?? invoice!.id;
-    const { sender, locale } = await getInvoiceSender({ db, organizationId, fromEmail: routeContext.config.emails.fromEmail });
+    const { sender, locale: profileLocale } = await getInvoiceSender({ db, organizationId, fromEmail: routeContext.config.emails.fromEmail });
+    const locale = getRequestInvoiceLocale(context) ?? profileLocale ?? 'es-ES';
     const isProforma = invoice!.status === 'proforma';
     await routeContext.emailsServices.sendEmail({
       ...sender,
       to: recipient,
-      subject: isProforma ? getProformaLabels({ locale }).title : `Invoice ${number}`,
+      subject: isProforma ? getProformaLabels({ locale }).title : `${getInvoiceLabels(locale).invoice} ${number}`,
       html: isProforma
         ? buildProformaEmail({ customerName: invoice!.customer?.name ?? '', amountDueMinor: getInvoicePayableMinor(invoice!), currency: invoice!.currency, locale })
-        : buildInvoiceEmail({ customerName: invoice!.customer?.name ?? '', number, amountDueMinor: getInvoicePayableMinor(invoice!), currency: invoice!.currency }),
+        : buildInvoiceEmail({ customerName: invoice!.customer?.name ?? '', number, amountDueMinor: getInvoicePayableMinor(invoice!), currency: invoice!.currency, locale }),
       attachments: [{ filename: safeFileName(file.filename), content: file.content, contentType: file.contentType }],
     });
     return context.json(await repository.markInvoiceSent({ organizationId, invoiceId, userId, recipient }));
@@ -280,11 +281,11 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
 type StoredInvoice = NonNullable<Awaited<ReturnType<ReturnType<typeof createInvoicingRepository>['getInvoice']>>['invoice']>;
 
 // The file of an issued invoice: the PDF rendered from its data, or the original paper of an imported one
-async function getInvoiceFile({ routeContext, organizationId, invoice }: { routeContext: RouteDefinitionContext; organizationId: string; invoice: StoredInvoice }) {
+async function getInvoiceFile({ routeContext, organizationId, invoice, locale }: { routeContext: RouteDefinitionContext; organizationId: string; invoice: StoredInvoice; locale?: string }) {
   const number = invoice.number ?? invoice.id;
 
   if (invoice.status === 'proforma') {
-    return { file: { content: await renderProformaPdf({ db: routeContext.db, organizationId, invoice }), contentType: 'application/pdf', filename: `proforma-${invoice.customer?.name ?? invoice.id}.pdf` } };
+    return { file: { content: await renderProformaPdf({ db: routeContext.db, organizationId, invoice, locale }), contentType: 'application/pdf', filename: `proforma-${invoice.customer?.name ?? invoice.id}.pdf` } };
   }
 
   if (invoice.importedAt !== null && invoice.documentId !== null) {
@@ -304,12 +305,12 @@ async function getInvoiceFile({ routeContext, organizationId, invoice }: { route
   }
 
   const { record } = await createVerifactuRepository({ db: routeContext.db }).getRecordForInvoice({ organizationId, invoiceId: invoice.id });
-  const pdf = await renderInvoicePdf({ ...invoice, verifactuQrUrl: record?.qrUrl ?? null } as PdfInvoice);
+  const pdf = await renderInvoicePdf({ ...invoice, locale, verifactuQrUrl: record?.qrUrl ?? null } as PdfInvoice);
 
   return { file: { content: pdf, contentType: 'application/pdf', filename: `${number}.pdf` } };
 }
 
-async function issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId }: { routeContext: RouteDefinitionContext; organizationId: string; invoiceId: string; userId: string }) {
+async function issueAndArchiveInvoice({ routeContext, organizationId, invoiceId, userId, locale }: { routeContext: RouteDefinitionContext; organizationId: string; invoiceId: string; userId: string; locale?: string }) {
   const { db } = routeContext;
   const repository = createInvoicingRepository({ db });
   let { invoice } = await repository.getInvoice({ organizationId, invoiceId });
@@ -322,9 +323,9 @@ async function issueAndArchiveInvoice({ routeContext, organizationId, invoiceId,
     }
     return { invoice };
   }
-  ({ invoice } = await repository.reserveInvoiceNumber({ organizationId, invoiceId, userId }));
+  ({ invoice } = await repository.reserveInvoiceNumber({ organizationId, invoiceId, userId, locale }));
   const { record } = await createVerifactuRepository({ db }).ensureInvoiceRecord({ organizationId, invoiceId });
-  const pdf = await renderInvoicePdf({ ...invoice, verifactuQrUrl: record?.qrUrl ?? null } as PdfInvoice);
+  const pdf = await renderInvoicePdf({ ...invoice, locale, verifactuQrUrl: record?.qrUrl ?? null } as PdfInvoice);
   const documentId = await archiveInvoicePdf({ routeContext, organizationId, userId, invoice: invoice!, pdf });
   await assignInvoiceDocumentToContactFolder({ routeContext, organizationId, invoice: invoice!, documentId });
   return repository.finalizeInvoice({ organizationId, invoiceId, documentId, userId });
@@ -392,10 +393,13 @@ async function getInvoiceSender({ db, organizationId, fromEmail }: { db: Databas
   };
 }
 
-function buildInvoiceEmail({ customerName, number, amountDueMinor, currency }: { customerName: string; number: string; amountDueMinor: number; currency: string }) {
+function buildInvoiceEmail({ customerName, number, amountDueMinor, currency, locale }: { customerName: string; number: string; amountDueMinor: number; currency: string; locale: string }) {
   const safeName = escapeHtml(customerName);
   const safeNumber = escapeHtml(number);
-  const total = new Intl.NumberFormat('en', { style: 'currency', currency }).format(amountDueMinor / 100);
+  const total = new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amountDueMinor / 100);
+  if (locale.toLowerCase().startsWith('es')) {
+    return `<p>Hola ${safeName},</p><p>Adjuntamos tu factura <strong>${safeNumber}</strong> por un importe de <strong>${escapeHtml(total)}</strong>.</p><p>Gracias.</p>`;
+  }
   return `<p>Hello ${safeName},</p><p>Your invoice <strong>${safeNumber}</strong> for <strong>${escapeHtml(total)}</strong> is attached.</p><p>Thank you.</p>`;
 }
 
@@ -410,4 +414,9 @@ function buildProformaEmail({ customerName, amountDueMinor, currency, locale }: 
 
 function escapeHtml(value: string) {
   return value.replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\'': '&#39;', '"': '&quot;' })[character]!);
+}
+
+function getRequestInvoiceLocale(context: Context) {
+  const language = context.req.header('Accept-Language')?.split(',')[0]?.split(';')[0]?.trim().toLowerCase();
+  return language === 'es' || language?.startsWith('es-') === true ? 'es-ES' : language === 'en' || language?.startsWith('en-') === true ? 'en' : undefined;
 }

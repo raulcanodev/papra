@@ -21,6 +21,7 @@ type PartySnapshot = {
 type BrandingSnapshot = { accentColor?: string; footerText?: string | null; paymentDetails?: string | null };
 
 export type PdfInvoice = {
+  locale?: string;
   number: string | null;
   issueDate: Date;
   dueDate: Date | null;
@@ -63,6 +64,12 @@ export function getProformaLabels({ locale }: { locale: string | null | undefine
     : { title: 'PROFORMA INVOICE', legend: 'This document has no tax value. It is not an invoice.', watermark: 'PROFORMA', netTotal: 'Net total' };
 }
 
+export function getInvoiceLabels(locale: string) {
+  return locale.toLowerCase().startsWith('es')
+    ? { title: 'FACTURA', invoice: 'Factura', draft: 'BORRADOR', issued: 'Emisión', due: 'Vencimiento', from: 'EMISOR', billTo: 'CLIENTE', description: 'DESCRIPCIÓN', quantity: 'CANT.', price: 'PRECIO', taxHeader: 'IVA', discount: 'Descuento', tax: 'IVA', surcharge: 'Rec. equivalencia', withholding: 'Retención IRPF', amountDue: 'Total a pagar', notes: 'NOTAS', terms: 'CONDICIONES', representative: 'Comercial', payment: 'PAGO Y CONTACTO' }
+    : { title: 'INVOICE', invoice: 'Invoice', draft: 'DRAFT', issued: 'Issued', due: 'Due', from: 'FROM', billTo: 'BILL TO', description: 'DESCRIPTION', quantity: 'QTY', price: 'PRICE', taxHeader: 'TAX', discount: 'Discount', tax: 'Tax', surcharge: 'Equivalence surcharge', withholding: 'IRPF withholding', amountDue: 'Amount due', notes: 'NOTES', terms: 'TERMS', representative: 'Sales representative', payment: 'PAYMENT & CONTACT' };
+}
+
 export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
   const seller = parseSnapshot(invoice.sellerSnapshot);
   const customer = parseSnapshot(invoice.customerSnapshot);
@@ -72,13 +79,15 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
   const accent = branding.accentColor ?? (templateId === 'classic' ? '#1e3a5f' : '#111827');
   const muted = '#6b7280';
   const line = '#e5e7eb';
-  const locale = seller.locale ?? 'en';
+  const locale = invoice.locale ?? seller.locale ?? 'es-ES';
+  seller.locale = locale;
+  const labels = getInvoiceLabels(locale);
   const doc = new PDFDocument({
     size: 'A4',
     margin: PAGE.margin,
     bufferPages: true,
     info: {
-      Title: invoice.isProforma === true ? getProformaLabels({ locale }).title : `Invoice ${invoice.number ?? ''}`,
+      Title: invoice.isProforma === true ? getProformaLabels({ locale }).title : `${labels.invoice} ${invoice.number ?? ''}`,
       Author: seller.legalName ?? seller.name ?? 'Paqui',
       Creator: 'Paqui',
       Producer: 'Paqui',
@@ -99,7 +108,7 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
 
   drawHeader({ doc, invoice, seller, customer, accent, muted, line, verifactuQr });
   let y = 310;
-  y = drawItemsHeader(doc, y, accent, line);
+  y = drawItemsHeader(doc, y, accent, line, locale);
 
   // Room kept at the bottom of a page for the totals and notes, taller when a withholding or the surcharge add rows
   const extraTotalsHeight = (invoice.withholdingMinor > 0 ? 60 : 0) + getEquivalenceSurchargeRows(invoice).length * 22;
@@ -108,7 +117,7 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
     const rowHeight = Math.max(28, doc.heightOfString(item.description, { width: 230 }) + 12) + (getLineDiscountMinor(item) !== 0 ? 12 : 0);
     if (y + rowHeight > PAGE.height - reservedFooterHeight) {
       doc.addPage();
-      y = drawItemsHeader(doc, PAGE.margin, accent, line);
+      y = drawItemsHeader(doc, PAGE.margin, accent, line, locale);
     }
     drawItemRow({ doc, invoice, item, y, height: rowHeight, muted, line, locale });
     y += rowHeight;
@@ -119,7 +128,7 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
     y = PAGE.margin;
   }
   const { bottom } = drawTotals({ doc, invoice, y: y + 16, accent, muted, line, locale });
-  drawNotes({ doc, invoice, branding, representative, y: bottom + 41, muted });
+  drawNotes({ doc, invoice, branding, representative, y: bottom + 41, muted, locale });
 
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page += 1) {
@@ -140,19 +149,20 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
 }
 
 function drawHeader({ doc, invoice, seller, customer, accent, muted, line, verifactuQr }: { doc: PDFKit.PDFDocument; invoice: PdfInvoice; seller: PartySnapshot; customer: PartySnapshot; accent: string; muted: string; line: string; verifactuQr: Buffer | null }) {
+  const labels = getInvoiceLabels(seller.locale ?? 'es-ES');
   const proformaLabels = invoice.isProforma === true ? getProformaLabels({ locale: seller.locale }) : null;
-  doc.font('Helvetica-Bold').fontSize(25).fillColor(accent).text(proformaLabels?.title ?? 'INVOICE', PAGE.margin, PAGE.margin);
+  doc.font('Helvetica-Bold').fontSize(25).fillColor(accent).text(proformaLabels?.title ?? labels.title, PAGE.margin, PAGE.margin);
   if (proformaLabels !== null) {
     doc.font('Helvetica').fontSize(9).fillColor(muted).text(proformaLabels.legend, PAGE.margin, PAGE.margin + 32);
   }
   const detailsX = verifactuQr === null ? 350 : 245;
   const detailsWidth = verifactuQr === null ? 197 : 170;
   if (proformaLabels === null) {
-    doc.font('Helvetica-Bold').fontSize(11).fillColor(accent).text(invoice.number ?? 'DRAFT', detailsX, PAGE.margin + 3, { width: detailsWidth, align: 'right' });
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(accent).text(invoice.number ?? labels.draft, detailsX, PAGE.margin + 3, { width: detailsWidth, align: 'right' });
   }
-  doc.font('Helvetica').fontSize(9).fillColor(muted).text(`Issued ${formatDate(invoice.issueDate, seller.locale)}`, detailsX, PAGE.margin + 23, { width: detailsWidth, align: 'right' });
+  doc.font('Helvetica').fontSize(9).fillColor(muted).text(`${labels.issued} ${formatDate(invoice.issueDate, seller.locale)}`, detailsX, PAGE.margin + 23, { width: detailsWidth, align: 'right' });
   if (proformaLabels === null && invoice.dueDate !== null) {
-    doc.text(`Due ${formatDate(invoice.dueDate, seller.locale)}`, detailsX, PAGE.margin + 38, { width: detailsWidth, align: 'right' });
+    doc.text(`${labels.due} ${formatDate(invoice.dueDate, seller.locale)}`, detailsX, PAGE.margin + 38, { width: detailsWidth, align: 'right' });
   }
   if (verifactuQr !== null) {
     doc.font('Helvetica-Bold').fontSize(7).fillColor(muted).text('QR tributario:', 431, 20, { width: 116, align: 'center' });
@@ -161,8 +171,8 @@ function drawHeader({ doc, invoice, seller, customer, accent, muted, line, verif
   }
   doc.moveTo(PAGE.margin, 132).lineTo(PAGE.width - PAGE.margin, 132).strokeColor(line).stroke();
 
-  drawParty(doc, { title: 'FROM', party: seller, x: PAGE.margin, y: 150, width: 220, accent, muted });
-  drawParty(doc, { title: 'BILL TO', party: customer, x: 326, y: 150, width: 221, accent, muted });
+  drawParty(doc, { title: labels.from, party: seller, x: PAGE.margin, y: 150, width: 220, accent, muted });
+  drawParty(doc, { title: labels.billTo, party: customer, x: 326, y: 150, width: 221, accent, muted });
 }
 
 function drawParty(doc: PDFKit.PDFDocument, { title, party, x, y, width, accent, muted }: { title: string; party: PartySnapshot; x: number; y: number; width: number; accent: string; muted: string }) {
@@ -172,13 +182,14 @@ function drawParty(doc: PDFKit.PDFDocument, { title, party, x, y, width, accent,
   doc.font('Helvetica').fontSize(9).fillColor(muted).text(lines.join('\n'), x, y + 36, { width, lineGap: 2 });
 }
 
-function drawItemsHeader(doc: PDFKit.PDFDocument, y: number, accent: string, line: string) {
+function drawItemsHeader(doc: PDFKit.PDFDocument, y: number, accent: string, line: string, locale: string) {
+  const labels = getInvoiceLabels(locale);
   doc.rect(PAGE.margin, y, PAGE.width - PAGE.margin * 2, 25).fill(accent);
   doc.font('Helvetica-Bold').fontSize(8).fillColor('#ffffff');
-  doc.text('DESCRIPTION', PAGE.margin + 8, y + 8, { width: 225 });
-  doc.text('QTY', 285, y + 8, { width: 45, align: 'right' });
-  doc.text('PRICE', 340, y + 8, { width: 65, align: 'right' });
-  doc.text('TAX', 415, y + 8, { width: 45, align: 'right' });
+  doc.text(labels.description, PAGE.margin + 8, y + 8, { width: 225 });
+  doc.text(labels.quantity, 285, y + 8, { width: 45, align: 'right' });
+  doc.text(labels.price, 340, y + 8, { width: 65, align: 'right' });
+  doc.text(labels.taxHeader, 415, y + 8, { width: 45, align: 'right' });
   doc.text('TOTAL', 470, y + 8, { width: 69, align: 'right' });
   doc.strokeColor(line);
   return y + 25;
@@ -191,7 +202,7 @@ function drawItemRow({ doc, invoice, item, y, height, muted, line, locale }: { d
   doc.text(item.description, PAGE.margin + 8, y + 9, { width: 225 });
   const discountMinor = getLineDiscountMinor(item);
   if (discountMinor !== 0) {
-    doc.fontSize(8).fillColor(muted).text(['Discount', item.discountRateBps > 0 ? `${item.discountRateBps / 100}%` : null, formatMoney(-discountMinor, invoice.currency, locale)].filter(Boolean).join(' '), PAGE.margin + 8, doc.y + 2, { width: 225 });
+    doc.fontSize(8).fillColor(muted).text([getInvoiceLabels(locale).discount, item.discountRateBps > 0 ? `${item.discountRateBps / 100}%` : null, formatMoney(-discountMinor, invoice.currency, locale)].filter(Boolean).join(' '), PAGE.margin + 8, doc.y + 2, { width: 225 });
     doc.fontSize(9);
   }
   doc.fillColor(muted).text(formatQuantity(item.quantityMillis, locale), 285, y + 9, { width: 45, align: 'right' });
@@ -228,12 +239,12 @@ function drawTotals({ doc, invoice, y, accent, muted, line, locale }: { doc: PDF
   const valueX = 445;
   doc.font('Helvetica').fontSize(9).fillColor(muted).text('Subtotal', labelX, y, { width: 90 });
   doc.text(formatMoney(invoice.subtotalMinor, invoice.currency, locale), valueX, y, { width: 94, align: 'right' });
-  doc.text('Tax', labelX, y + 22, { width: 90 });
+  doc.text(getInvoiceLabels(locale).tax, labelX, y + 22, { width: 90 });
   doc.text(formatMoney(invoice.taxMinor, invoice.currency, locale), valueX, y + 22, { width: 94, align: 'right' });
   let rowY = y + 22;
   for (const { rateBps, amountMinor } of getEquivalenceSurchargeRows(invoice)) {
     rowY += 22;
-    doc.text(`Equivalence surcharge (${rateBps / 100}%)`, labelX, rowY, { width: 100 });
+    doc.text(`${getInvoiceLabels(locale).surcharge} (${rateBps / 100}%)`, labelX, rowY, { width: 100 });
     doc.text(formatMoney(amountMinor, invoice.currency, locale), valueX, rowY, { width: 94, align: 'right' });
   }
   const totalsY = rowY + 25;
@@ -249,30 +260,30 @@ function drawTotals({ doc, invoice, y, accent, muted, line, locale }: { doc: PDF
   // With a withholding: invoice total (taxes included), the withholding, then what the customer actually pays
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#111827').text('Total', labelX, totalsY + 12, { width: 90 });
   doc.text(formatMoney(invoice.totalMinor, invoice.currency, locale), valueX, totalsY + 12, { width: 94, align: 'right' });
-  doc.font('Helvetica').fillColor(muted).text(`IRPF withholding (${invoice.withholdingRateBps / 100}%)`, labelX, totalsY + 34, { width: 100 });
+  doc.font('Helvetica').fillColor(muted).text(`${getInvoiceLabels(locale).withholding} (${invoice.withholdingRateBps / 100}%)`, labelX, totalsY + 34, { width: 100 });
   doc.text(`-${formatMoney(invoice.withholdingMinor, invoice.currency, locale)}`, valueX, totalsY + 34, { width: 94, align: 'right' });
   doc.moveTo(labelX, totalsY + 59).lineTo(539, totalsY + 59).strokeColor(line).stroke();
-  doc.font('Helvetica-Bold').fontSize(12).fillColor(accent).text(invoice.isProforma === true ? getProformaLabels({ locale }).netTotal : 'Amount due', labelX, totalsY + 71, { width: 90 });
+  doc.font('Helvetica-Bold').fontSize(12).fillColor(accent).text(invoice.isProforma === true ? getProformaLabels({ locale }).netTotal : getInvoiceLabels(locale).amountDue, labelX, totalsY + 71, { width: 90 });
   doc.text(formatMoney(getInvoicePayableMinor(invoice), invoice.currency, locale), valueX, totalsY + 71, { width: 94, align: 'right' });
 
   return { bottom: totalsY + 87 };
 }
 
-function drawNotes({ doc, invoice, branding, representative, y, muted }: { doc: PDFKit.PDFDocument; invoice: PdfInvoice; branding: BrandingSnapshot; representative: PartySnapshot; y: number; muted: string }) {
+function drawNotes({ doc, invoice, branding, representative, y, muted, locale }: { doc: PDFKit.PDFDocument; invoice: PdfInvoice; branding: BrandingSnapshot; representative: PartySnapshot; y: number; muted: string; locale: string }) {
   if (invoice.notes !== null && invoice.notes !== '') {
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text('NOTES', PAGE.margin, y);
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).notes, PAGE.margin, y);
     doc.font('Helvetica').fontSize(9).fillColor('#374151').text(invoice.notes, PAGE.margin, y + 15, { width: 255 });
   }
   if (invoice.terms !== null && invoice.terms !== '') {
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text('TERMS', PAGE.margin, y + 65);
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).terms, PAGE.margin, y + 65);
     doc.font('Helvetica').fontSize(8).fillColor(muted).text(invoice.terms, PAGE.margin, y + 80, { width: PAGE.width - PAGE.margin * 2 });
   }
   const representativeDetails = representative.name !== null && representative.name !== undefined && representative.name !== ''
-    ? `Sales representative: ${representative.name}${representative.email !== null && representative.email !== undefined && representative.email !== '' ? ` · ${representative.email}` : ''}`
+    ? `${getInvoiceLabels(locale).representative}: ${representative.name}${representative.email !== null && representative.email !== undefined && representative.email !== '' ? ` · ${representative.email}` : ''}`
     : null;
   const details = [branding.paymentDetails, representativeDetails].filter((value): value is string => value !== null && value !== undefined && value !== '').join('\n');
   if (details !== '') {
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text('PAYMENT & CONTACT', 325, y);
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).payment, 325, y);
     doc.font('Helvetica').fontSize(8).fillColor(muted).text(details, 325, y + 15, { width: 214 });
   }
 }

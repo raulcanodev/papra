@@ -1,7 +1,42 @@
-import { describe, expect, test } from 'vitest';
+import PDFDocument from 'pdfkit';
+import { describe, expect, test, vi } from 'vitest';
 import { getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
 
 describe('invoice PDF', () => {
+  test.each(['minimal', 'classic'])('renders all Spanish labels in %s even when the fiscal profile is English', async (templateId) => {
+    const invoice = {
+      number: 'INV-0001',
+      issueDate: new Date('2026-10-13T00:00:00.000Z'),
+      dueDate: new Date('2026-11-12T00:00:00.000Z'),
+      currency: 'EUR',
+      subtotalMinor: 100_000,
+      taxMinor: 21_000,
+      totalMinor: 121_000,
+      withholdingRateBps: 0,
+      withholdingMinor: 0,
+      notes: 'Thank you',
+      terms: 'Payment by bank transfer',
+      templateId: 'minimal',
+      verifactuQrUrl: 'https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=B12345678&numserie=INV-0001&fecha=13-10-2026&importe=1210.00',
+      sellerSnapshot: JSON.stringify({ legalName: 'Paqui SL', taxId: 'B12345678', locale: 'es-ES' }),
+      customerSnapshot: JSON.stringify({ name: 'Acme SA', email: 'billing@example.com' }),
+      items: Array.from({ length: 35 }, (_, index) => ({ description: `Service ${index + 1}`, quantityMillis: 1_000, unitPriceMinor: 2_857, taxRateBps: 2_100, discountRateBps: 0 })),
+    };
+    const text = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      await renderInvoicePdf({ ...invoice, templateId, locale: 'es', sellerSnapshot: JSON.stringify({ legalName: 'Empresa', locale: 'en' }), withholdingMinor: 15000, withholdingRateBps: 1500, salesRepresentativeSnapshot: JSON.stringify({ name: 'Ana' }), items: invoice.items.map(item => ({ ...item, discountRateBps: 1000 })) });
+      const printed = text.mock.calls.map(call => call[0]).join('\n');
+      for (const label of ['FACTURA', 'EMISOR', 'CLIENTE', 'Emisión', 'Vencimiento', 'DESCRIPCIÓN', 'CANT.', 'PRECIO', 'IVA', 'Descuento', 'Retención IRPF', 'Total a pagar', 'NOTAS', 'CONDICIONES', 'PAGO Y CONTACTO', 'Comercial']) {
+        expect(printed).toContain(label);
+      }
+      for (const label of ['INVOICE', 'FROM', 'BILL TO', 'Issued', 'Due', 'DESCRIPTION', 'Discount', 'Amount due', 'NOTES', 'TERMS', 'PAYMENT & CONTACT']) {
+        expect(printed).not.toContain(label);
+      }
+    } finally {
+      text.mockRestore();
+    }
+  });
+
   test('renders a valid PDF and supports multiple line items', async () => {
     const invoice = {
       number: 'INV-0001',
