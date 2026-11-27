@@ -3502,6 +3502,8 @@ export const translations = {
   'delivery-notes.editor.customer.placeholder': 'Pick a customer',
   'delivery-notes.editor.customer.read': 'Read on the paper: {{ name }}',
   'delivery-notes.editor.customer.create': 'Create customer {{ name }}',
+  'delivery-notes.editor.number': 'Delivery note number',
+  'delivery-notes.editor.number.placeholder': 'Assigned on save',
   'delivery-notes.editor.date': 'Date',
   'delivery-notes.editor.line.product': 'Product',
   'delivery-notes.editor.line.quantity': 'Quantity',

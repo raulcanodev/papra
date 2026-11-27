@@ -35,7 +35,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const emptyLine = (): EditorLine => ({ productId: null, writtenText: null, description: '', quantityMillis: 1_000 });
 
 // A delivery note is filled in seconds: the customer, the products and how many. No prices (they come from the
-// customer price list when invoiced), and the number is given on save.
+// customer price list when invoiced), and an empty number is assigned on save.
 export function DeliveryNoteEditorPage() {
   const { t } = useI18n();
   const { getErrorMessage } = useI18nApiErrors();
@@ -350,14 +350,23 @@ export function DeliveryNoteEditorPage() {
           <fieldset disabled={isInvoiced()} class="min-w-0">
             <PageSections>
               <PageSection>
-                <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
-                  <FormField label={t('delivery-notes.editor.customer')}>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <FormField class="sm:col-span-2" label={t('delivery-notes.editor.customer')}>
                     <SimpleSelect
                       triggerClass="h-11"
                       value={customerId()}
                       onChange={setCustomerId}
                       disabled={isInvoiced()}
                       options={[{ value: '', label: t('delivery-notes.editor.customer.placeholder') }, ...customers().map(contact => ({ value: contact.id, label: contact.name }))]}
+                    />
+                  </FormField>
+                  <FormField label={t('delivery-notes.editor.number')}>
+                    <TextField
+                      class="h-11"
+                      value={number() ?? ''}
+                      maxLength={60}
+                      placeholder={isEditing() ? deliveryNote()?.number ?? '' : t('delivery-notes.editor.number.placeholder')}
+                      onInput={event => setNumber(event.currentTarget.value || null)}
                     />
                   </FormField>
                   <FormField label={t('delivery-notes.editor.date')}>

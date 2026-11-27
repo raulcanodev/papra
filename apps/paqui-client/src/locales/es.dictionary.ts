@@ -3504,6 +3504,8 @@ export const translations: Partial<TranslationsDictionary> = {
   'delivery-notes.editor.customer.placeholder': 'Elige un cliente',
   'delivery-notes.editor.customer.read': 'Leído en el papel: {{ name }}',
   'delivery-notes.editor.customer.create': 'Crear el cliente {{ name }}',
+  'delivery-notes.editor.number': 'Número de albarán',
+  'delivery-notes.editor.number.placeholder': 'Automático al guardar',
   'delivery-notes.editor.date': 'Fecha',
   'delivery-notes.editor.line.product': 'Producto',
   'delivery-notes.editor.line.quantity': 'Cantidad',
