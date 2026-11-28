@@ -16,6 +16,8 @@ export type EditorBarAction = {
   disabled?: boolean;
   /** Only in the ⋯ menu of a phone, when the page shows the action its own way on a computer */
   isMobileOnly?: boolean;
+  /** Always in the ⋯ menu, on a computer too: the less used ways to finish (download, print...) */
+  isMenuOnly?: boolean;
 };
 
 /**
@@ -39,6 +41,7 @@ export function EditorBar(props: {
   useFullScreenOnMobile();
 
   const getSecondaryActions = () => props.secondaryActions ?? [];
+  const hasMenuOnlyActions = () => getSecondaryActions().some(action => action.isMenuOnly);
 
   return (
     <div
@@ -58,7 +61,7 @@ export function EditorBar(props: {
       </Show>
 
       <div class="ml-auto flex shrink-0 items-center gap-2">
-        <For each={getSecondaryActions().filter(action => !action.isMobileOnly)}>
+        <For each={getSecondaryActions().filter(action => !action.isMobileOnly && !action.isMenuOnly)}>
           {action => (
             <Button
               variant="ghost"
@@ -74,13 +77,14 @@ export function EditorBar(props: {
 
         <Show when={getSecondaryActions().length > 0}>
           <DropdownMenu>
-            <DropdownMenuTrigger as={Button} variant="ghost" size="icon" class="text-muted-foreground md:hidden" aria-label={t('layout.editor.more-actions')}>
+            <DropdownMenuTrigger as={Button} variant="ghost" size="icon" class={cn('text-muted-foreground', !hasMenuOnlyActions() && 'md:hidden')} aria-label={t('layout.editor.more-actions')}>
               <div class="i-tabler-dots-vertical size-5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent class="min-w-44">
               <For each={getSecondaryActions()}>
                 {action => (
-                  <DropdownMenuItem class={cn('gap-2', action.isDestructive && 'text-red-600')} disabled={action.disabled || action.isLoading} onSelect={() => action.onSelect()}>
+                  // On a computer the menu only holds what has no button of its own
+                  <DropdownMenuItem class={cn('gap-2', action.isDestructive && 'text-red-600', !action.isMenuOnly && 'md:hidden')} disabled={action.disabled || action.isLoading} onSelect={() => action.onSelect()}>
                     <Show when={action.icon}>
                       <div class={cn(action.icon, 'size-4', !action.isDestructive && 'text-muted-foreground')} />
                     </Show>

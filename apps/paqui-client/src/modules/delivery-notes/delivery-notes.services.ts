@@ -70,6 +70,17 @@ export async function openDeliveryNotePdf({ organizationId, deliveryNoteId, targ
   window.open(url, '_blank');
 }
 
+/** The same PDF as printing, saved as a file (to send it, keep it...) */
+export async function downloadDeliveryNotePdf({ organizationId, deliveryNoteId, filename }: { organizationId: string; deliveryNoteId: string; filename: string }) {
+  const blob = await apiClient<Blob, 'blob'>({ path: `${basePath(organizationId)}/${deliveryNoteId}/pdf`, method: 'GET', responseType: 'blob' });
+  const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${filename.replace(/[^\w.-]+/g, '-')}.pdf`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 /** Several delivery notes of one customer become a draft invoice, opened in the invoice editor to review and issue */
 export async function invoiceDeliveryNotes({ organizationId, deliveryNoteIds }: { organizationId: string; deliveryNoteIds: string[] }) {
   const { invoice } = await apiClient<{ invoice: AsDto<Invoice> }>({ path: `${basePath(organizationId)}/invoice`, method: 'POST', body: { deliveryNoteIds } });

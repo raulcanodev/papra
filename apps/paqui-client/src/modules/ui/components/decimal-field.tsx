@@ -40,12 +40,13 @@ export function DecimalField(props: DecimalFieldProps) {
   const parse = (text: string) => parseDecimal(text, { maxDecimals: local.maxDecimals });
   const [text, setText] = createSignal(format(local.value));
 
-  // A value changed from outside (a product picked, a saved invoice loaded) replaces the text
+  // A value changed from outside (a product picked, a saved invoice loaded) replaces the text. Not deferred: a value
+  // loaded between the creation of the field and its first effect would be skipped, showing the old number
   createEffect(on(() => local.value, (value) => {
     if (parse(text()) !== value) {
       setText(format(value));
     }
-  }, { defer: true }));
+  }));
 
   return (
     <TextField

@@ -1,5 +1,9 @@
 # Novedades de Paqui
 
+## 2026-11-28
+
+- Al guardar un **albarán** te pregunto: ¿lo imprimo, lo descargas o solo lo guardo? Y con la **vista previa** lo ves tal cual sale por la impresora, sin gastar papel.
+
 ## 2026-11-23
 
 - Toca el **número de factura** para cambiarlo. Puedes hacerlo solo para esa factura o seguir contando desde ahí. Que empezar por el 0020 tampoco es pecado.

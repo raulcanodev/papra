@@ -19,6 +19,7 @@ import { cn } from '@/modules/shared/style/cn';
 import { useUnsavedChangesGuard } from '@/modules/shared/unsaved-changes';
 import { Badge } from '@/modules/ui/components/badge';
 import { Button } from '@/modules/ui/components/button';
+import { ChoiceTile } from '@/modules/ui/components/choice-tile';
 import { DecimalField } from '@/modules/ui/components/decimal-field';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/modules/ui/components/dialog';
 import { EditorBar } from '@/modules/ui/components/editor-bar';
@@ -56,23 +57,6 @@ function formatMoney(minor: number, currency: string) {
   } catch {
     return `${(minor / 100).toFixed(2)} ${currency}`;
   }
-}
-
-function IssuedChoice(props: { icon: string; primary?: boolean; disabled?: boolean; onClick: () => void; children: string }) {
-  return (
-    <button
-      type="button"
-      disabled={props.disabled}
-      onClick={() => props.onClick()}
-      class={cn(
-        'flex min-h-14 w-full items-center gap-3 rounded-lg border px-4 py-3 text-left text-sm font-medium transition-colors disabled:(cursor-not-allowed opacity-50)',
-        props.primary ? 'border-primary bg-primary text-primary-foreground hover:bg-primary/90' : 'hover:bg-muted',
-      )}
-    >
-      <div class={cn('size-5 shrink-0', props.icon)} />
-      <span class="min-w-0 [overflow-wrap:anywhere]">{props.children}</span>
-    </button>
-  );
 }
 
 function SectionTitle(props: { children?: string }) {
@@ -949,15 +933,15 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
                 </DialogHeader>
                 {/* Big choice tiles, one per way to finish: hard to hit the wrong one on a phone */}
                 <div class="flex flex-col gap-2">
-                  <IssuedChoice
+                  <ChoiceTile
                     icon={sendMutation.isPending ? 'i-tabler-loader-2 animate-spin' : 'i-tabler-send'}
                     primary
                     disabled={!selectedCustomer()?.email || sendMutation.isPending}
                     onClick={() => sendMutation.mutate(invoice().id)}
                   >
                     {selectedCustomer()?.email ? t('invoicing.editor.issued.send', { email: selectedCustomer()!.email! }) : t('invoicing.editor.issued.no-email')}
-                  </IssuedChoice>
-                  <IssuedChoice
+                  </ChoiceTile>
+                  <ChoiceTile
                     icon="i-tabler-download"
                     onClick={async () => {
                       await downloadIssuedInvoice(invoice());
@@ -965,10 +949,10 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
                     }}
                   >
                     {t('invoicing.editor.issued.download')}
-                  </IssuedChoice>
-                  <IssuedChoice icon="i-tabler-clock" onClick={() => navigate(returnHref())}>
+                  </ChoiceTile>
+                  <ChoiceTile icon="i-tabler-clock" onClick={() => navigate(returnHref())}>
                     {t('invoicing.editor.issued.done')}
-                  </IssuedChoice>
+                  </ChoiceTile>
                 </div>
               </>
             )}
@@ -990,28 +974,28 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
             <DialogDescription>{t('invoicing.proformas.save-dialog.description')}</DialogDescription>
           </DialogHeader>
           <div class="flex flex-col gap-2">
-            <IssuedChoice
+            <ChoiceTile
               icon={finishProformaMutation.isPending && finishProformaMutation.variables === 'send' ? 'i-tabler-loader-2 animate-spin' : 'i-tabler-send'}
               primary
               disabled={!selectedCustomer()?.email || finishProformaMutation.isPending}
               onClick={() => finishProformaMutation.mutate('send')}
             >
               {selectedCustomer()?.email ? t('invoicing.proformas.save-dialog.send', { email: selectedCustomer()!.email! }) : t('invoicing.proformas.save-dialog.no-email')}
-            </IssuedChoice>
-            <IssuedChoice
+            </ChoiceTile>
+            <ChoiceTile
               icon={finishProformaMutation.isPending && finishProformaMutation.variables === 'download' ? 'i-tabler-loader-2 animate-spin' : 'i-tabler-download'}
               disabled={finishProformaMutation.isPending}
               onClick={() => finishProformaMutation.mutate('download')}
             >
               {t('invoicing.proformas.save-dialog.download')}
-            </IssuedChoice>
-            <IssuedChoice
+            </ChoiceTile>
+            <ChoiceTile
               icon={finishProformaMutation.isPending && finishProformaMutation.variables === 'save' ? 'i-tabler-loader-2 animate-spin' : 'i-tabler-device-floppy'}
               disabled={finishProformaMutation.isPending}
               onClick={() => finishProformaMutation.mutate('save')}
             >
               {t('invoicing.proformas.save-dialog.only-save')}
-            </IssuedChoice>
+            </ChoiceTile>
           </div>
         </DialogContent>
       </Dialog>
