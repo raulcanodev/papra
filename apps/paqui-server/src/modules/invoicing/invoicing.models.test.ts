@@ -1,7 +1,17 @@
 import { describe, expect, test } from 'vitest';
 import { calculateInvoiceTotals, formatInvoiceNumber, getEquivalenceSurchargeRateBps, getInvoicePayableMinor } from './invoicing.models';
+import { invoiceItemSchema } from './invoicing.schemas';
 
 describe('invoicing models', () => {
+  test('subtracts an advance of six sofas from twenty, including its VAT', () => {
+    const items = [20_000, -6_000].map(quantityMillis => invoiceItemSchema.parse({ description: 'Sofá', quantityMillis, unitPriceMinor: 100_000, taxRateBps: 2_100 }));
+    expect(calculateInvoiceTotals({ items, withholdingRateBps: 0 })).toMatchObject({ subtotalMinor: 1_400_000, taxMinor: 294_000, totalMinor: 1_694_000 });
+  });
+
+  test.each([0, 0.5, -1_000_000_001, 1_000_000_001])('rejects invalid invoice quantity %s', (quantityMillis) => {
+    expect(invoiceItemSchema.safeParse({ description: 'Sofá', quantityMillis, unitPriceMinor: 100_000 }).success).toBe(false);
+  });
+
   test('calculates money with integer minor units and basis points', () => {
     expect(calculateInvoiceTotals({
       withholdingRateBps: 0,

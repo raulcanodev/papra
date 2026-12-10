@@ -10,10 +10,31 @@ import { createDueDatesRepository } from '../due-dates/due-dates.repository';
 import { organizationsTable } from '../organizations/organizations.table';
 import { usersTable } from '../users/users.table';
 import { createInvoicingRepository } from './invoicing.repository';
+import { fiscalProfileSchema, invoiceDraftSchema } from './invoicing.schemas';
 import { invoiceEventsTable, invoiceSeriesTable, verifactuRecordsTable } from './invoicing.tables';
 import { createVerifactuRepository } from './verifactu.repository';
 
 describe('invoicing repository', () => {
+  test('persists and issues an invoice deducting six sofas as an advance', async () => {
+    const { db } = await createTestDatabase();
+    const repository = createInvoicingRepository({ db });
+    const args = { organizationId: 'organization-1', userId: 'user-1' };
+    await repository.upsertFiscalProfile({ ...args, profile: fiscalProfileSchema.parse({ legalName: 'Paqui SL' }) });
+    const { contact } = await createContactsRepository({ db }).createContact({ organizationId: args.organizationId, contact: createTestContactInput({ name: 'Customer', isCustomer: true }) });
+    const draft = invoiceDraftSchema.parse({
+      customerId: contact.id,
+      issueDate: new Date(),
+      items: [20_000, -6_000].map(quantityMillis => ({ description: quantityMillis < 0 ? 'Anticipo: seis sofás' : 'Sofás', quantityMillis, unitPriceMinor: 100_000, taxRateBps: 2_100 })),
+    });
+    const { invoice } = await repository.createInvoice({ ...args, draft });
+    expect(invoice!.items.map(item => item.quantityMillis)).toEqual([20_000, -6_000]);
+    expect(invoice).toMatchObject({ subtotalMinor: 1_400_000, taxMinor: 294_000, totalMinor: 1_694_000 });
+    await repository.reserveInvoiceNumber({ ...args, invoiceId: invoice!.id });
+    const { document } = await createDocumentsRepository({ db }).saveOrganizationDocument({ organizationId: args.organizationId, createdBy: args.userId, name: 'advance.pdf', originalName: 'advance.pdf', originalStorageKey: 'invoices/advance.pdf', originalSha256Hash: 'advance-hash', mimeType: 'application/pdf' });
+    const issued = await repository.finalizeInvoice({ ...args, invoiceId: invoice!.id, documentId: document.id });
+    expect(issued.invoice).toMatchObject({ status: 'issued', totalMinor: 1_694_000 });
+  });
+
   test.each([false, true])('reserves a chosen number and only restarts the counter when requested (%s)', async (restartNumbering) => {
     const { db } = await createTestDatabase();
     const repository = createInvoicingRepository({ db });

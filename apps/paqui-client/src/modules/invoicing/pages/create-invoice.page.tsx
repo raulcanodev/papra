@@ -37,6 +37,7 @@ import { getLineNetMinor, InvoicePreview } from '../components/invoice-preview';
 import { getProductsQueryKey } from '../components/product-form';
 import { ProductSelector } from '../components/product-selector';
 import { WITHHOLDING_RATES_BPS } from '../invoicing.constants';
+import { isInvoiceItemReady } from '../invoicing.models';
 import { createInvoice, createProduct, downloadInvoicePdf, downloadInvoicePreview, fetchFiscalProfile, fetchInvoice, fetchInvoiceBranding, fetchInvoiceSeries, fetchProducts, fetchTaxRates, issueInvoice, sendInvoice, updateInvoice } from '../invoicing.services';
 
 const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'MXN', 'CAD', 'AUD'];
@@ -476,7 +477,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     });
   };
 
-  const canSubmit = () => Boolean((!params.invoiceId || !invoiceQuery.isLoading) && customerId() && (isProforma() || !hasDueDate() || dueDate()) && items().length && items().every(item => item.description.trim() && item.quantityMillis > 0));
+  const canSubmit = () => Boolean((!params.invoiceId || !invoiceQuery.isLoading) && customerId() && (isProforma() || !hasDueDate() || dueDate()) && items().length && items().every(isInvoiceItemReady));
   const canIssue = () => canSubmit() && Boolean(profileQuery.data?.profile);
 
   const saveLabel = () => t(isProforma() ? 'invoicing.proformas.save' : 'invoicing.editor.save-draft');

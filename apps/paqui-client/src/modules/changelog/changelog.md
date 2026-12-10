@@ -1,5 +1,9 @@
 # Novedades de Paqui
 
+## 2026-12-10
+
+- Ya puedes poner **cantidades negativas** en las facturas para restar anticipos. Veinte sofás menos seis ya pagados: ahora sí te dejo emitir, que lo cobrado, cobrado está.
+
 ## 2026-11-23
 
 - Toca el **número de factura** para cambiarlo. Puedes hacerlo solo para esa factura o seguir contando desde ahí. Que empezar por el 0020 tampoco es pecado.

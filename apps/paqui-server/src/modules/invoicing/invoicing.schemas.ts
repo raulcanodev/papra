@@ -77,7 +77,8 @@ export const invoiceBrandingSchema = z.object({
 export const invoiceItemSchema = z.object({
   productId: z.string().trim().min(1).optional().nullable(),
   description: z.string().trim().min(1).max(500),
-  quantityMillis: z.number().int().min(1).max(1_000_000_000),
+  // Negative quantities deduct previously invoiced units (for example an advance).
+  quantityMillis: z.number().int().min(-1_000_000_000).max(1_000_000_000).refine(value => value !== 0, { message: 'Quantity must not be zero' }),
   unitPriceMinor: z.number().int().min(0).max(1_000_000_000),
   taxRateBps: z.number().int().min(0).max(10_000).default(0),
   discountRateBps: z.number().int().min(0).max(10_000).default(0),
