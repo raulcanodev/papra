@@ -128,7 +128,8 @@ export async function extractPurchaseInvoiceFromDocument({
   const [profile] = await db.select({ legalName: invoicingProfilesTable.legalName, taxId: invoicingProfilesTable.taxId, locale: invoicingProfilesTable.locale }).from(invoicingProfilesTable).where(eq(invoicingProfilesTable.organizationId, organizationId)).limit(1);
   // The legal name of the fiscal profile, or the name of the workspace while it has none
   const [workspace] = await db.select({ name: organizationsTable.name }).from(organizationsTable).where(eq(organizationsTable.id, organizationId)).limit(1);
-  const organization = { name: profile?.legalName || workspace?.name || null, taxId: profile?.taxId ?? null };
+  const organizationName = [profile?.legalName, workspace?.name].find(name => name !== undefined && name !== null && name !== '') ?? null;
+  const organization = { name: organizationName, taxId: profile?.taxId ?? null };
   // Spanish while the workspace has no fiscal profile, as the profile itself defaults to
   const locale = profile?.locale ?? 'es-ES';
   const asReaderFile = async (file: File) => ({ data: Buffer.from(await file.arrayBuffer()), mediaType: document.mimeType });

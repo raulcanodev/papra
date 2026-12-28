@@ -151,7 +151,7 @@ describe('invoicing repository', () => {
     });
 
     const firstReservation = await repository.reserveInvoiceNumber({ organizationId: 'organization-1', invoiceId: draft!.id, userId: 'user-1', locale: 'es' });
-    expect(JSON.parse(firstReservation.invoice!.sellerSnapshot!).locale).toBe('es');
+    expect(JSON.parse(firstReservation.invoice!.sellerSnapshot!)).toMatchObject({ locale: 'es' });
     const retriedReservation = await repository.reserveInvoiceNumber({ organizationId: 'organization-1', invoiceId: draft!.id, userId: 'user-1' });
     expect(firstReservation.invoice).toMatchObject({ status: 'issuing', number: 'INV-0001' });
     expect(retriedReservation.invoice).toMatchObject({ status: 'issuing', number: 'INV-0001' });

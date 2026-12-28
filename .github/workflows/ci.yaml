@@ -40,8 +40,9 @@ jobs:
         run: pnpm i
 
       # Build only the packages first to properly run the lint and test first to get faster feedback
+      # Without --parallel, which ignores that some packages need others already built
       - name: Build packages
-        run: pnpm -r --parallel -F "./packages/*" build
+        run: pnpm -r -F "./packages/*" build
 
       - name: Run linters
         run: pnpm -r --parallel lint --quiet
@@ -54,7 +55,7 @@ jobs:
       # it twice here verifies both a clean install and migration idempotency.
       - name: Validate production database migrations
         env:
-          DATABASE_URL: postgresql://papra:papra@localhost:5432/papra_ci
+          DATABASE_URL: postgresql://paqui:paqui@localhost:5432/paqui_ci
         run: |
           pnpm --filter @paqui/app-server migrate:up:prod
           pnpm --filter @paqui/app-server migrate:up:prod

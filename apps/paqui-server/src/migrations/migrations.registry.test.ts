@@ -7,6 +7,7 @@ import { describe, expect, test } from 'vitest';
 import { setupInMemoryDatabase } from '../modules/app/database/database.test-utils';
 import { getRawQueryRows } from '../modules/app/database/database.usecases';
 import { migrations } from './migrations.registry';
+import { getMigrations } from './migrations.repository';
 import { runMigrations } from './migrations.usecases';
 
 const tableModules = import.meta.glob<Record<string, unknown>>(['../modules/**/*.table.ts', '../modules/**/*.tables.ts'], { eager: true });
@@ -34,16 +35,18 @@ describe('migrations registry', () => {
     });
 
     test('we can stop to any migration and still have a consistent database state', async () => {
-      // Given like 3 migrations [A,B,C], creates [[A], [A,B], [A,B,C]]
-      const migrationCombinations = migrations.map((m, i) => migrations.slice(0, i + 1));
+      const { db, client } = setupInMemoryDatabase();
 
-      for (const migrationCombination of migrationCombinations) {
-        const { db, client } = setupInMemoryDatabase();
-        await runMigrations({ db, migrations: migrationCombination, logger: createNoopLogger() });
-        await client.close();
+      // Given like 3 migrations [A,B,C], runs [A], then [A,B], then [A,B,C]: each run stops at a migration and the next one resumes from there
+      for (const index of migrations.keys()) {
+        await runMigrations({ db, migrations: migrations.slice(0, index + 1), logger: createNoopLogger() });
+
+        const { migrations: appliedMigrations } = await getMigrations({ db });
+        expect(appliedMigrations).to.have.length(index + 1);
       }
-    // Runs the migrations once per prefix: quadratic in the number of migrations, slow when the whole suite runs in parallel
-    }, 90_000);
+
+      await client.close();
+    });
 
     test('after running all migrations, every table and column declared in the drizzle schema exists in the database', async () => {
       const { db, client } = setupInMemoryDatabase();
