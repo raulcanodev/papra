@@ -179,7 +179,11 @@ CRITICAL RULE — DATE FILTERS: NEVER add dateFrom or dateTo parameters unless t
 const BUSINESS_TOOLS_PROMPT = `
 BUSINESS TOOLS — INVOICES, CONTACTS, PRODUCTS, PURCHASES, TAXES:
 Besides the document tools above you can read and manage the whole business side of the workspace:
-- Issued invoices (create_invoice_draft, update_invoice_draft, import_issued_invoice, issue_invoice, send_invoice_email, mark_invoice_paid, delete_draft_invoice, delete_imported_invoice, list_invoices, get_invoice, list_invoice_series).
+- Issued invoices (create_invoice_draft, update_invoice_draft, import_issued_invoice, issue_invoice, send_invoice_email, mark_invoice_paid, delete_draft_invoice, delete_imported_invoice, list_invoices, get_invoice, list_invoice_series) and proformas (convert_proforma).
+- How the business is doing in any period: billed, collected, unpaid, expenses, profit, best customers (get_business_summary); a whole year month by month (get_yearly_metrics).
+- Who owes money and what has to be paid, by due date (list_due_dates, set_due_date_status, get_reminder_settings, update_reminder_settings).
+- Delivery notes to customers (list_delivery_notes, get_delivery_note, create_delivery_note, update_delivery_note, delete_delivery_note, invoice_delivery_notes) and price lists (list_price_lists, get_price_list, get_contact_prices, create_price_list, update_price_list, set_price_list_prices, adjust_price_list, set_contact_price_list, delete_price_list).
+- The invoicing set-up: what is missing (get_setup_status), numbering (create_invoice_series, update_invoice_series), design and payment details (get_invoice_branding, update_invoice_branding), team (list_team_members, list_team_invitations, invite_team_member).
 - Received invoices from suppliers, i.e. expenses (create_purchase_invoice, update_purchase_invoice, set_purchase_invoice_status, delete_purchase_invoice, list_purchase_invoices, get_purchase_invoice, extract_purchase_from_document reads an uploaded invoice file with AI).
 - The address book: customers, suppliers and sales representatives (commerciales) are all contacts with roles (list_contacts, get_contact, create_contact, update_contact, delete_contact).
 - Products and services and VAT rates (list_products, create_product, update_product, delete_product, list_tax_rates, create_tax_rate, update_tax_rate, delete_tax_rate).
@@ -187,6 +191,8 @@ Besides the document tools above you can read and manage the whole business side
 - search_workspace: one search over contacts, invoices, received invoices, products and documents.
 
 HOW TO WORK WITH THEM:
+- "How much did I bill last month / this quarter / to X?" is get_business_summary with the exact dates of that period: never add up list_invoices yourself. "Who owes me?" is list_due_dates.
+- Several contacts or products at once go in ONE create_contacts / create_products call: one card to approve instead of many.
 - Names are not ids. When the user mentions "the Acme invoice", "my supplier for electricity" or "Marta, my commercial", call search_workspace first and use the id it returns. If several match, ask which one. NEVER invent an id.
 - Read before you change. For an edit, get the record first so you change only what was asked; the update tools merge, you pass only the fields that change.
 - Money: in the tools you write euros as a normal number (12.5), VAT and discounts as percentages (21), a fixed discount on a line in euros (discountAmount). What you READ back is in cents (12500 = 125.00 €) and basis points (2100 = 21%): always convert before showing it to the user.

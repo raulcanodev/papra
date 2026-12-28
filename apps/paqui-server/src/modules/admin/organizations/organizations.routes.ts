@@ -1,6 +1,7 @@
 import type { RouteDefinitionContext } from '../../app/server.types';
 import { z } from 'zod';
 import { createRoleMiddleware, requireAuthentication } from '../../app/auth/auth.middleware';
+import { createBillingRepository } from '../../billing/billing.repository';
 import { createIntakeEmailsRepository } from '../../intake-emails/intake-emails.repository';
 import { organizationIdSchema } from '../../organizations/organization.schemas.legacy';
 import { createOrganizationNotFoundError } from '../../organizations/organizations.errors';
@@ -44,9 +45,10 @@ function registerListOrganizationsRoute({ app, db }: RouteDefinitionContext) {
         pageIndex,
         pageSize,
       });
+      const { billingStatuses } = await createBillingRepository({ db }).getBillingStatuses({ organizationIds: organizations.map(({ id }) => id) });
 
       return context.json({
-        organizations,
+        organizations: organizations.map(organization => ({ ...organization, billingStatus: billingStatuses.get(organization.id) })),
         totalCount,
         pageIndex,
         pageSize,

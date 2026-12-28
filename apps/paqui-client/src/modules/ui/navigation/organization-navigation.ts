@@ -54,6 +54,8 @@ export const organizationRoutes = {
   settingsVerifactu: { path: 'settings/invoicing/verifactu', surface: 'settings' },
   settingsInvoiceBranding: { path: 'settings/invoicing/branding', surface: 'settings' },
   settingsWebhooks: { path: 'settings/integrations/webhooks', surface: 'settings' },
+  // What the organization pays for Paqui, and its invoices
+  settingsBilling: { path: 'settings/account/billing', surface: 'settings' },
   settingsUsage: { path: 'settings/account/usage', surface: 'settings' },
   settingsApp: { path: 'settings/account/app', surface: 'settings' },
 } as const satisfies Record<string, OrganizationRouteDefinition>;
@@ -95,6 +97,7 @@ export const organizationRouteLabelKeys = {
   settingsVerifactu: 'navigation.item.verifactu',
   settingsInvoiceBranding: 'navigation.item.invoice-branding',
   settingsWebhooks: 'navigation.item.webhooks',
+  settingsBilling: 'navigation.item.billing',
   settingsUsage: 'navigation.item.usage',
   settingsApp: 'navigation.item.app',
 } as const satisfies Record<OrganizationRouteId, TranslationKeys>;
@@ -209,6 +212,7 @@ const settingsNavigation: readonly NavigationSectionDefinition[] = [
     id: 'account',
     labelKey: 'navigation.section.account',
     items: [
+      { routeId: 'settingsBilling', icon: 'i-tabler-credit-card' },
       { routeId: 'settingsUsage', icon: 'i-tabler-chart-bar' },
       { routeId: 'settingsApp', icon: 'i-tabler-device-mobile' },
     ],

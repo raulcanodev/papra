@@ -14,7 +14,7 @@ export const SettingsLayout: ParentComponent = (props) => {
 
   const { getPendingInvitationsCount } = usePendingInvitationsCount();
 
-  // The account, then what developers need (API keys, and the MCP connections later on)
+  // The account with the agents connected to it, then what developers need
   const getMainSections = (): SideNavMenuSection[] => [
     {
       id: 'account',
@@ -26,6 +26,7 @@ export const SettingsLayout: ParentComponent = (props) => {
           href: '/invitations',
           badge: getPendingInvitationsCount() > 0 ? <span class="rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-4 text-primary-foreground">{getPendingInvitationsCount()}</span> : undefined,
         },
+        { label: t('layout.menu.connections'), icon: 'i-tabler-plug-connected', href: '/connections' },
       ],
     },
     {

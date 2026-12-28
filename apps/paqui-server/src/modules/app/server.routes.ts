@@ -2,6 +2,8 @@ import type { RouteDefinitionContext } from './server.types';
 import { registerAdminRoutes } from '../admin/admin.routes';
 import { registerAiAssistantRoutes } from '../ai-assistant/ai-assistant.routes';
 import { registerApiKeysRoutes } from '../api-keys/api-keys.routes';
+import { registerPaymentRequiredMiddleware } from '../billing/billing.middleware';
+import { registerBillingRoutes } from '../billing/billing.routes';
 import { registerCalendarRoutes } from '../calendar/calendar.routes';
 import { registerCapturesRoutes } from '../captures/captures.routes';
 import { registerConfigRoutes } from '../config/config.routes';
@@ -19,6 +21,7 @@ import { registerGestoriasRoutes } from '../gestorias/gestorias.routes';
 import { registerIntakeEmailsRoutes } from '../intake-emails/intake-emails.routes';
 import { registerInvitationsRoutes } from '../invitations/invitations.routes';
 import { registerInvoicingRoutes } from '../invoicing/invoicing.routes';
+import { registerOauthRoutes } from '../oauth/oauth.routes';
 import { registerOnboardingRoutes } from '../onboarding/onboarding.routes';
 import { registerOrganizationsRoutes } from '../organizations/organizations.routes';
 import { registerPreferencesRoutes } from '../preferences/preferences.routes';
@@ -37,10 +40,12 @@ import { registerHealthCheckRoutes } from './health-check/health-check.routes';
 
 export function registerRoutes(context: RouteDefinitionContext) {
   registerAuthRoutes(context);
+  registerPaymentRequiredMiddleware(context);
   registerConfigRoutes(context);
   registerHealthCheckRoutes(context);
   registerIntakeEmailsRoutes(context);
   registerSubscriptionsRoutes(context);
+  registerBillingRoutes(context);
   registerUsersRoutes(context);
   registerOnboardingRoutes(context);
   registerOrganizationsRoutes(context);
@@ -48,6 +53,7 @@ export function registerRoutes(context: RouteDefinitionContext) {
   registerTagsRoutes(context);
   registerTaggingRulesRoutes(context);
   registerApiKeysRoutes(context);
+  registerOauthRoutes(context);
   registerCalendarRoutes(context);
   registerWebhooksRoutes(context);
   registerInvitationsRoutes(context);

@@ -18,6 +18,15 @@ export function startOfDay(date: Date): Date {
   return result;
 }
 
+// A period typed as days (2026-03-01 to 2026-03-31, both included) as instants, the way document dates are stored: UTC midnights
+export function getIsoDateRange({ from, to }: { from?: string; to?: string }) {
+  return {
+    from: from === undefined ? undefined : new Date(`${from}T00:00:00.000Z`),
+    /** Excluded: the midnight after the last day */
+    until: to === undefined ? undefined : new Date(Date.parse(`${to}T00:00:00.000Z`) + 24 * 60 * 60 * 1_000),
+  };
+}
+
 export function formatDate(date: Date, expression: string): string {
   return expression
     .replace(

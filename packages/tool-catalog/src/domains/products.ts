@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { runInBulk } from '../bulk';
 import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, segment, withoutUndefined, withQuery } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
@@ -13,6 +14,13 @@ const productFields = {
   currency: currencySchema,
   taxRatePercent: percentSchema('VAT rate in percent: 21 general, 10 reduced, 4 super reduced, 0 exempt.'),
   contactId: z.string().trim().min(1).nullable().optional().describe('Contact the product belongs to: a supplier (what we buy from them) or a customer (their own product or price). Omit or null for our own catalog.'),
+};
+
+const newProductFields = {
+  ...productFields,
+  unit: productFields.unit.default('unit'),
+  currency: productFields.currency.default('EUR'),
+  taxRatePercent: productFields.taxRatePercent.default(21),
 };
 
 type StoredProduct = { id: string; name: string; description: string | null; unit: string; unitPriceMinor: number; currency: string; taxRateBps: number; contactId: string | null };
@@ -58,13 +66,17 @@ export const productTools = [
     description: 'Add a product or service to the catalog. List the products first to avoid duplicates.',
     risk: 'write',
     permission: API_KEY_PERMISSIONS.PRODUCTS.CREATE,
-    input: {
-      ...productFields,
-      unit: productFields.unit.default('unit'),
-      currency: productFields.currency.default('EUR'),
-      taxRatePercent: productFields.taxRatePercent.default(21),
-    },
+    input: newProductFields,
     run: (product, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/invoicing/products'), toProductBody(product)),
+  }),
+  defineOrganizationTool({
+    name: 'create_products',
+    title: 'Create several products',
+    description: 'Add up to 100 products or services at once, e.g. a price list the user pastes. List the products first and leave out the ones that already exist. One that fails does not stop the others: the result says which ones and why.',
+    risk: 'write',
+    permission: API_KEY_PERMISSIONS.PRODUCTS.CREATE,
+    input: { products: z.array(z.object(newProductFields)).min(1).max(100) },
+    run: ({ products }, { api, organizationId }) => runInBulk({ items: products, getName: product => product.name, run: product => api.request('POST', organizationPath(organizationId, '/invoicing/products'), toProductBody(product)) }),
   }),
   defineOrganizationTool({
     name: 'update_product',

@@ -18,6 +18,7 @@ import { TextArea } from '@/modules/ui/components/textarea';
 import { TextField } from '@/modules/ui/components/textfield';
 import { OrganizationGestoriasCard } from '../../gestorias/components/organization-gestorias-card.component';
 import { UserListDetail } from '../../users/components/user-list-detail.component';
+import { OrganizationBilling } from '../components/organization-billing.component';
 import {
   getOrganizationBasicInfo,
   getOrganizationIntakeEmails,
@@ -384,6 +385,8 @@ export const AdminOrganizationDetailPage: Component = () => {
             <OrganizationStats organizationId={params.organizationId} />
           </Suspense>
         </div>
+
+        <OrganizationBilling organizationId={params.organizationId} />
 
         <OrganizationVerifactu organizationId={params.organizationId} />
 

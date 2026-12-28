@@ -8,6 +8,8 @@ export function isoDateSchema(description: string) {
   return z.string().regex(/^\d{4}-\d{2}-\d{2}(?:T[\d:.]+(?:Z|[+-]\d{2}:\d{2})?)?$/, 'Use ISO 8601, e.g. 2026-03-31').describe(description);
 }
 
+export const dayFilterSchema = (description: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a day, e.g. 2026-03-31').describe(`${description}. A day, e.g. 2026-03-31`);
+
 export const currencySchema = z.string().trim().length(3).describe('ISO 4217 currency code, e.g. EUR');
 
 export const optionalText = (max = 500) => z.string().trim().max(max).nullable().optional();

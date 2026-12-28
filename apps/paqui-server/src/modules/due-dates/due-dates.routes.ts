@@ -67,7 +67,7 @@ function setupSetInstalmentStatusRoute({ app, db }: RouteDefinitionContext) {
 function setupGetDueDateSettingsRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/organizations/:organizationId/due-dates/settings',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['invoices:read'] }),
     legacyValidateParams(organizationParamsSchema),
     async (context) => {
       const { userId } = getUser({ context });
@@ -83,7 +83,7 @@ function setupGetDueDateSettingsRoute({ app, db }: RouteDefinitionContext) {
 function setupUpdateDueDateSettingsRoute({ app, db }: RouteDefinitionContext) {
   app.put(
     '/api/organizations/:organizationId/due-dates/settings',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['invoices:update'] }),
     legacyValidateParams(organizationParamsSchema),
     legacyValidateJsonBody(dueDateSettingsBodySchema),
     async (context) => {
@@ -102,7 +102,7 @@ function setupUpdateDueDateSettingsRoute({ app, db }: RouteDefinitionContext) {
 function setupListRemindersRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/organizations/:organizationId/reminders',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['invoices:read'] }),
     legacyValidateParams(organizationParamsSchema),
     legacyValidateQuery(reminderListQuerySchema),
     async (context) => {

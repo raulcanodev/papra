@@ -41,6 +41,7 @@
     "@pdfslick/solid": "^2.3.0",
     "@solid-primitives/storage": "^4.3.2",
     "@solidjs/router": "^0.14.10",
+    "@stripe/stripe-js": "5.10.0",
     "@tanstack/solid-query": "^5.90.3",
     "@tanstack/solid-table": "^8.21.3",
     "better-auth": "catalog:",

@@ -17,9 +17,12 @@ import { LoginPage } from './modules/auth/pages/login.page';
 import { RegisterPage } from './modules/auth/pages/register.page';
 import { RequestPasswordResetPage } from './modules/auth/pages/request-password-reset.page';
 import { ResetPasswordPage } from './modules/auth/pages/reset-password.page';
+import { OrganizationBillingPage } from './modules/billing/pages/organization-billing.page';
 import { CalendarPage } from './modules/calendar/pages/calendar.page';
 import { CapturePage } from './modules/captures/pages/capture.page';
 import { isDemoMode } from './modules/config/config';
+import { AuthorizeConnectionPage } from './modules/connections/pages/authorize-connection.page';
+import { ConnectionsPage } from './modules/connections/pages/connections.page';
 import { CONTACT_ROLE_ROUTE_IDS, CONTACT_ROLES } from './modules/contacts/contacts.constants';
 import { ContactPage } from './modules/contacts/pages/contact.page';
 import { ContactsPage } from './modules/contacts/pages/contacts.page';
@@ -194,6 +197,10 @@ export const routes: RouteDefinition[] = [
           {
             path: '/onboarding',
             component: OnboardingPage,
+          },
+          {
+            path: '/connect/authorize',
+            component: AuthorizeConnectionPage,
           },
           {
             path: '/organizations',
@@ -518,6 +525,10 @@ export const routes: RouteDefinition[] = [
                     component: InvoiceBrandingPage,
                   },
                   {
+                    path: getOrganizationNestedRoutePath('settingsBilling'),
+                    component: OrganizationBillingPage,
+                  },
+                  {
                     path: getOrganizationNestedRoutePath('settingsUsage'),
                     component: OrganizationUsagePage,
                   },
@@ -594,6 +605,10 @@ export const routes: RouteDefinition[] = [
               {
                 path: '/settings',
                 component: UserSettingsPage,
+              },
+              {
+                path: '/connections',
+                component: ConnectionsPage,
               },
               {
                 path: '/api-keys',

@@ -10,6 +10,8 @@ const EXEMPTIONS: Array<{ prefix: RegExp; reason: string }> = [
   { prefix: /^\/api\/organizations\/[^/]+\/finances\//, reason: 'personal finances is behind a feature flag the demo user does not have' },
   { prefix: /^\/api\/organizations\/[^/]+\/ai\/chat$/, reason: 'the demo assistant streams from the browser (demoStreamChatMessage)' },
   { prefix: /^\/api\/auth\/impersonation\//, reason: 'only an instance admin starts it, from the back office; the demo session is never impersonated, so its banner never shows' },
+  { prefix: /^\/api\/oauth\/authorization$/, reason: 'the page where another app asks for access: no app can connect to a demo that lives in the browser' },
+  { prefix: /^\/api\/organizations\/[^/]+\/billing\/(checkout-session|sync)$/, reason: 'only an organization that has to pay calls them, and the demo pays nothing' },
 ];
 
 const METHOD_PATTERN = /method: '(GET|POST|PUT|PATCH|DELETE)'/;

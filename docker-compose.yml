@@ -42,5 +42,11 @@ services:
       - AI_ANTHROPIC_API_KEY=${AI_ANTHROPIC_API_KEY:-}
       - AI_MODEL=${AI_MODEL:-}
       - TAVILY_API_KEY=${TAVILY_API_KEY:-}
+      # Cobro con Stripe (el webhook es opcional: ${APP_BASE_URL}/api/stripe/webhook)
+      - STRIPE_API_SECRET_KEY=${STRIPE_API_SECRET_KEY:-change-me}
+      - STRIPE_PUBLISHABLE_KEY=${STRIPE_PUBLISHABLE_KEY:-}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET:-change-me}
+      # IVA de las suscripciones (txr_...), para que salga desglosado en las facturas de Stripe
+      - STRIPE_TAX_RATE_ID=${STRIPE_TAX_RATE_ID:-}
     volumes:
       - ${PAPRA_DATA_DIR:-./app-data}:/app/app-data

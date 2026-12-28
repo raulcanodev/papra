@@ -25,6 +25,8 @@ COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/lecture/package.json ./packages/lecture/package.json
 COPY packages/webhooks/package.json ./packages/webhooks/package.json
 COPY packages/search-parser/package.json ./packages/search-parser/package.json
+COPY packages/tool-catalog/package.json ./packages/tool-catalog/package.json
+COPY packages/mcp-server/package.json ./packages/mcp-server/package.json
 COPY apps/paqui-server/package.json ./apps/paqui-server/package.json
 
 RUN pnpm install --frozen-lockfile --ignore-scripts
@@ -32,6 +34,8 @@ RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY packages/lecture ./packages/lecture
 COPY packages/webhooks ./packages/webhooks
 COPY packages/search-parser ./packages/search-parser
+COPY packages/tool-catalog ./packages/tool-catalog
+COPY packages/mcp-server ./packages/mcp-server
 COPY apps/paqui-server ./apps/paqui-server
 
 RUN pnpm --filter "@paqui/app-server..." run build

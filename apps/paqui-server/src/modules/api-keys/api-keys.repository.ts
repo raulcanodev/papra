@@ -18,6 +18,7 @@ export function createApiKeysRepository({ db, logger = createLogger({ namespace:
       getUserApiKeys,
       deleteUserApiKey,
       getApiKeyByHash,
+      markApiKeyAsUsed,
     },
     { db, logger },
   );
@@ -103,11 +104,11 @@ async function saveApiKey({
 async function getUserApiKeys({ userId, db }: { userId: string; db: Database }) {
   const apiKeys = await db
     .select({
-      ...omit(getTableColumns(apiKeysTable), ['keyHash']),
+      ...omit(getTableColumns(apiKeysTable), ['keyHash', 'oauthClientId']),
     })
     .from(apiKeysTable)
     .where(
-      eq(apiKeysTable.userId, userId),
+      and(eq(apiKeysTable.userId, userId), isNull(apiKeysTable.oauthClientId)),
     );
 
   const relatedOrganizations = await db
@@ -146,6 +147,10 @@ async function deleteUserApiKey({ apiKeyId, userId, db }: { apiKeyId: string; us
         eq(apiKeysTable.userId, userId),
       ),
     );
+}
+
+async function markApiKeyAsUsed({ apiKeyId, db, now = new Date() }: { apiKeyId: string; db: Database; now?: Date }) {
+  await db.update(apiKeysTable).set({ lastUsedAt: now }).where(eq(apiKeysTable.id, apiKeyId));
 }
 
 async function getApiKeyByHash({ keyHash, db, now = new Date() }: { keyHash: string; db: Database; now?: Date }) {

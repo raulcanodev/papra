@@ -1,3 +1,4 @@
+import type { BillingStatus } from '@/modules/billing/billing.services';
 import type { IntakeEmail } from '@/modules/intake-emails/intake-emails.types';
 import type { VerifactuConfiguration, VerifactuMode } from '@/modules/invoicing/invoicing.types';
 import type { Organization } from '@/modules/organizations/organizations.types';
@@ -5,7 +6,7 @@ import type { User } from '@/modules/users/users.types';
 import type { Webhook } from '@/modules/webhooks/webhooks.types';
 import { apiClient } from '@/modules/shared/http/api-client';
 
-export type OrganizationWithMemberCount = Organization & { memberCount: number };
+export type OrganizationWithMemberCount = Organization & { memberCount: number; billingStatus?: BillingStatus };
 
 export type OrganizationMember = {
   id: string;

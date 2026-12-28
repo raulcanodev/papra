@@ -1,5 +1,11 @@
 # Novedades de Paqui
 
+## 2026-12-28
+
+- Ahora me puedes llevar a **ChatGPT o Claude**. Conéctame en Ajustes, Conexiones, y pregúntales cuánto facturaste el mes pasado. Yo les paso el chivatazo.
+- ¿Empresa nueva? Tu **agente** puede prepararlo todo por ti: rellena lo que ya sabe y te pregunta lo que falte. Tú, a tomarte el café.
+- En Ajustes tienes **Suscripción**: lo que pagas por mí y las facturas en PDF. Las cuentas claras y la vecina contenta.
+
 ## 2026-12-10
 
 - Ya puedes poner **cantidades negativas** en las facturas para restar anticipos. Veinte sofás menos seis ya pagados: ahora sí te dejo emitir, que lo cobrado, cobrado está.

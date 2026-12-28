@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { runInBulk } from '../bulk';
 import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, pick, segment, withoutUndefined, withQuery } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
@@ -30,6 +31,17 @@ const contactFields = {
   equivalenceSurcharge: z.boolean().describe('Customer is a self-employed retailer under the equivalence surcharge (recargo de equivalencia): its invoices carry the surcharge on top of the VAT'),
 };
 
+const newContactFields = {
+  ...contactFields,
+  kind: contactFields.kind.default('company'),
+  currency: contactFields.currency.default('EUR'),
+  paymentTermsDays: contactFields.paymentTermsDays.default(null),
+  isCustomer: contactFields.isCustomer.default(false),
+  isSupplier: contactFields.isSupplier.default(false),
+  isSalesRepresentative: contactFields.isSalesRepresentative.default(false),
+  equivalenceSurcharge: contactFields.equivalenceSurcharge.default(false),
+};
+
 const CONTACT_FIELD_KEYS = Object.keys(contactFields) as Array<keyof typeof contactFields>;
 
 type StoredContact = Record<string, unknown> & { id: string };
@@ -59,17 +71,17 @@ export const contactTools = [
     description: 'Create a customer, supplier and/or sales representative. Search the workspace first so you do not create a duplicate (same tax ID or name). At least one role should be true.',
     risk: 'write',
     permission: API_KEY_PERMISSIONS.CONTACTS.CREATE,
-    input: {
-      ...contactFields,
-      kind: contactFields.kind.default('company'),
-      currency: contactFields.currency.default('EUR'),
-      paymentTermsDays: contactFields.paymentTermsDays.default(null),
-      isCustomer: contactFields.isCustomer.default(false),
-      isSupplier: contactFields.isSupplier.default(false),
-      isSalesRepresentative: contactFields.isSalesRepresentative.default(false),
-      equivalenceSurcharge: contactFields.equivalenceSurcharge.default(false),
-    },
+    input: newContactFields,
     run: (contact, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/contacts'), contact),
+  }),
+  defineOrganizationTool({
+    name: 'create_contacts',
+    title: 'Create several contacts',
+    description: 'Create up to 100 contacts at once, e.g. the customer list the user pastes or brings from another program. List the contacts first and leave out the ones that already exist. One that fails does not stop the others: the result says which ones and why.',
+    risk: 'write',
+    permission: API_KEY_PERMISSIONS.CONTACTS.CREATE,
+    input: { contacts: z.array(z.object(newContactFields)).min(1).max(100) },
+    run: ({ contacts }, { api, organizationId }) => runInBulk({ items: contacts, getName: contact => contact.name, run: contact => api.request('POST', organizationPath(organizationId, '/contacts'), contact) }),
   }),
   defineOrganizationTool({
     name: 'update_contact',

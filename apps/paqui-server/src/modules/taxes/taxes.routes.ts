@@ -92,7 +92,7 @@ function setupExportAccountantPackRoute({ app, db, documentsStorageService }: Ro
 function setupSendAccountantPackRoute({ app, db, config, documentsStorageService, emailsServices }: RouteDefinitionContext) {
   app.post(
     '/api/organizations/:organizationId/taxes/:year/:quarter/send',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['taxes:read', 'invoices:update'] }),
     legacyValidateParams(periodParamsSchema),
     legacyValidateJsonBody(z.object({ to: z.string().trim().email().optional(), saveAsAccountantEmail: z.boolean().optional() })),
     async (context) => {

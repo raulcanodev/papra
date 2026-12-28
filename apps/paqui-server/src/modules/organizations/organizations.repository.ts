@@ -23,6 +23,7 @@ export function createOrganizationsRepository({ db }: { db: Database }) {
       updateOrganization,
       deleteOrganization,
       getOrganizationById,
+      getOrganizationByCustomerId,
       getUserOwnedOrganizationCount,
       getOrganizationOwner,
       getOrganizationMembersCount,
@@ -126,6 +127,12 @@ async function getOrganizationById({ organizationId, db }: { organizationId: str
   return {
     organization,
   };
+}
+
+async function getOrganizationByCustomerId({ customerId, db }: { customerId: string; db: Database }) {
+  const [organization] = await db.select().from(organizationsTable).where(eq(organizationsTable.customerId, customerId));
+
+  return { organization };
 }
 
 async function getUserOwnedOrganizationCount({ userId, db }: { userId: string; db: Database }) {

@@ -13,4 +13,4 @@ Stateless Streamable HTTP transport for `@paqui/mcp-server`.
 
 Clients send their Paqui API key as `Authorization: Bearer ...`. Every MCP request gets its own authenticated API client and stateless transport. `/health` is public; `/` and `/mcp` are MCP endpoints.
 
-Paqui currently supports API keys rather than an OAuth authorization server, so this service deliberately does not publish OAuth discovery metadata. OAuth can be added at the transport boundary later without changing tool modules.
+This service only takes API keys and publishes no OAuth discovery metadata. To connect ChatGPT or Claude without a key, use the `/mcp` endpoint of the app server (see `docs/mcp-architecture.md`).

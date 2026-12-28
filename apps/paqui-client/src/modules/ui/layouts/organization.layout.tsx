@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/solid-query';
 import { createEffect, createMemo, createSignal, on, Show } from 'solid-js';
 import { AiAssistantPanelProvider, useAiAssistantPanel } from '@/modules/ai-assistant/ai-assistant-panel.provider';
 import { AiAssistant } from '@/modules/ai-assistant/pages/ai-assistant.page';
+import { BillingGate } from '@/modules/billing/components/billing-gate.component';
 import { ChangelogDialog } from '@/modules/changelog/components/changelog-dialog';
 import { useCommandPalette } from '@/modules/command-palette/command-palette.provider';
 import { useConfig } from '@/modules/config/config.provider';
@@ -302,13 +303,15 @@ export const OrganizationLayout: ParentComponent = (props) => {
   ));
 
   return (
-    <DocumentUploadProvider organizationId={params.organizationId}>
-      <AiAssistantPanelProvider>
-        <OrganizationWorkspaceShell organizationName={query.data?.organization.name}>
-          {props.children}
-        </OrganizationWorkspaceShell>
-        <ChangelogDialog />
-      </AiAssistantPanelProvider>
-    </DocumentUploadProvider>
+    <BillingGate organizationId={params.organizationId}>
+      <DocumentUploadProvider organizationId={params.organizationId}>
+        <AiAssistantPanelProvider>
+          <OrganizationWorkspaceShell organizationName={query.data?.organization.name}>
+            {props.children}
+          </OrganizationWorkspaceShell>
+          <ChangelogDialog />
+        </AiAssistantPanelProvider>
+      </DocumentUploadProvider>
+    </BillingGate>
   );
 };

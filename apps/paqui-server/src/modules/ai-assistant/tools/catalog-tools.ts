@@ -20,7 +20,10 @@ const NATIVELY_PROVIDED_TOOLS = new Set([
   'remove_tag_from_document',
 ]);
 
-export const ASSISTANT_CATALOG_TOOLS: readonly ToolDefinition[] = toolCatalog.filter(definition => !NATIVELY_PROVIDED_TOOLS.has(definition.name));
+// The assistant lives inside a workspace that is already set up: these are for an agent that starts from nothing
+const OUTSIDE_WORKSPACE_TOOLS = new Set(['get_account_setup', 'create_organization', 'complete_setup']);
+
+export const ASSISTANT_CATALOG_TOOLS: readonly ToolDefinition[] = toolCatalog.filter(({ name }) => !NATIVELY_PROVIDED_TOOLS.has(name) && !OUTSIDE_WORKSPACE_TOOLS.has(name));
 
 function requiresApproval(definition: ToolDefinition) {
   return definition.risk !== 'read';

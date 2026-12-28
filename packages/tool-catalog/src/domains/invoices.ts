@@ -3,14 +3,16 @@ import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, segment, withoutUndefined, withQuery } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
 import { amountToMinor, bpsToPercent, minorToAmount, percentToBps, quantityToMillis } from '../units';
-import { amountSchema, currencySchema, idSchema, isoDateSchema, optionalText, percentSchema, READ_ONLY_NOTE } from './schemas';
+import { amountSchema, currencySchema, dayFilterSchema, idSchema, isoDateSchema, optionalText, percentSchema, READ_ONLY_NOTE } from './schemas';
 
-const INVOICE_STATUSES = ['draft', 'issuing', 'issued', 'sent', 'paid', 'void'] as const;
+const INVOICE_STATUSES = ['draft', 'issuing', 'issued', 'sent', 'paid', 'void', 'proforma'] as const;
+
+const PAYMENT_METHODS = ['transfer', 'direct_debit', 'promissory_note', 'card', 'cash', 'other'] as const;
 
 const invoiceLineSchema = z.object({
   productId: z.string().trim().min(1).nullable().optional().describe('Catalog product this line comes from, if any'),
   description: z.string().trim().min(1).max(500),
-  quantity: z.number().positive().max(1_000_000).default(1),
+  quantity: z.number().min(-1_000_000).max(1_000_000).refine(value => value !== 0, 'The quantity cannot be zero').default(1).describe('Negative to take off something already invoiced, e.g. an advance'),
   unitPrice: amountSchema('Unit price WITHOUT tax.'),
   taxRatePercent: percentSchema('VAT rate of the line: 21 general, 10 reduced, 4 super reduced, 0 exempt.').default(21),
   discountPercent: percentSchema('Discount on the line.').default(0),
@@ -19,16 +21,23 @@ const invoiceLineSchema = z.object({
 
 type InvoiceLine = z.infer<typeof invoiceLineSchema>;
 
+const instalmentSchema = z.object({
+  dueDate: isoDateSchema('Day this part is due'),
+  amount: amountSchema('Part of the amount to pay.'),
+});
+
 const invoiceDraftFields = {
   customerId: idSchema('Contact ID of the customer (use search_workspace or list_contacts)'),
   issueDate: isoDateSchema('Invoice date'),
-  dueDate: isoDateSchema('Payment due date, not before the issue date. Normally issue date + the customer paymentTermsDays.'),
+  dueDate: isoDateSchema('Payment due date, not before the issue date. Normally issue date + the customer paymentTermsDays. null when there is no agreed date').nullable(),
   items: z.array(invoiceLineSchema).min(1).max(200),
   seriesId: z.string().trim().min(1).nullable().optional().describe('Numbering series ID (list_invoice_series). Omit for the default series.'),
   salesRepresentativeId: z.string().trim().min(1).nullable().optional().describe('Contact ID of the commercial that sold it'),
   currency: currencySchema,
   notes: optionalText(5_000),
   terms: optionalText(5_000),
+  paymentMethod: z.enum(PAYMENT_METHODS).nullable().optional().describe('How it is paid. direct_debit = domiciliación or giro, promissory_note = pagaré'),
+  instalments: z.array(instalmentSchema).min(2).max(24).optional().describe('Only when paid in several parts. They must add up exactly to what the customer pays: total with VAT minus withholding'),
   withholdingPercent: percentSchema('IRPF withholding applied to the invoice (professionals usually 15, 7 for new self-employed, 0 otherwise).'),
   equivalenceSurcharge: z.boolean().optional().describe('Add the equivalence surcharge (recargo de equivalencia: 5.2% on 21% VAT, 1.4% on 10%, 0.5% on 4%) for a retailer customer. Omit to follow the customer setting.'),
 };
@@ -40,10 +49,12 @@ type StoredInvoice = {
   seriesId: string | null;
   salesRepresentativeId: string | null;
   issueDate: string;
-  dueDate: string;
+  dueDate: string | null;
   currency: string;
   notes: string | null;
   terms: string | null;
+  paymentMethod?: (typeof PAYMENT_METHODS)[number] | null;
+  instalments?: { dueDate: string; amountMinor: number }[];
   templateId: string;
   withholdingRateBps: number;
   equivalenceSurcharge?: boolean;
@@ -74,7 +85,7 @@ function fromApiItem(item: StoredInvoiceItem): InvoiceLine {
   };
 }
 
-type DraftInput = { customerId: string; issueDate: string; dueDate: string; items: InvoiceLine[]; seriesId?: string | null; salesRepresentativeId?: string | null; currency: string; notes?: string | null; terms?: string | null; withholdingPercent: number; equivalenceSurcharge?: boolean; templateId?: string };
+type DraftInput = { customerId: string; issueDate: string; dueDate: string | null; items: InvoiceLine[]; paymentMethod?: string | null; instalments?: { dueDate: string; amount: number }[]; seriesId?: string | null; salesRepresentativeId?: string | null; currency: string; notes?: string | null; terms?: string | null; withholdingPercent: number; equivalenceSurcharge?: boolean; templateId?: string };
 
 function toDraftBody(draft: DraftInput) {
   return {
@@ -86,6 +97,8 @@ function toDraftBody(draft: DraftInput) {
     currency: draft.currency,
     notes: draft.notes,
     terms: draft.terms,
+    paymentMethod: draft.paymentMethod,
+    instalments: draft.instalments?.map(({ dueDate, amount }) => ({ dueDate, amountMinor: amountToMinor(amount) })),
     templateId: draft.templateId,
     withholdingRateBps: percentToBps(draft.withholdingPercent),
     equivalenceSurcharge: draft.equivalenceSurcharge,
@@ -100,11 +113,17 @@ export const invoiceTools = [
   defineOrganizationTool({
     name: 'list_invoices',
     title: 'List invoices',
-    description: `List issued-by-us invoices (facturas emitidas), newest first, with the customer name. Statuses: draft (editable, no number yet), issued (numbered, final), sent (emailed), paid, void. ${READ_ONLY_NOTE}`,
+    description: `List issued-by-us invoices (facturas emitidas), newest first, with the customer name. Filter by dates, customer, status or text to find "the November invoice of Acme". Statuses: draft (editable, no number yet), issued (numbered, final), sent (emailed), paid, void, proforma (a quote, only listed when asked for). For totals use get_business_summary. ${READ_ONLY_NOTE}`,
     risk: 'read',
     permission: API_KEY_PERMISSIONS.INVOICES.READ,
-    input: { status: z.enum(INVOICE_STATUSES).optional() },
-    run: ({ status }, { api, organizationId }) => api.request('GET', withQuery(organizationPath(organizationId, '/invoicing/invoices'), { status })),
+    input: {
+      status: z.enum(INVOICE_STATUSES).optional(),
+      customerId: z.string().trim().min(1).optional().describe('Only the invoices of this customer'),
+      from: dayFilterSchema('First issue day, included').optional(),
+      to: dayFilterSchema('Last issue day, included').optional(),
+      search: z.string().trim().max(100).optional().describe('Part of the invoice number or of the customer name'),
+    },
+    run: (filters, { api, organizationId }) => api.request('GET', withQuery(organizationPath(organizationId, '/invoicing/invoices'), filters)),
   }),
   defineOrganizationTool({
     name: 'get_invoice',
@@ -114,6 +133,15 @@ export const invoiceTools = [
     permission: API_KEY_PERMISSIONS.INVOICES.READ,
     input: invoiceIdInput,
     run: ({ invoiceId }, { api, organizationId }) => api.request('GET', invoicePath(organizationId, invoiceId)),
+  }),
+  defineOrganizationTool({
+    name: 'get_invoice_download_link',
+    title: 'Get invoice PDF link',
+    description: 'Get a link to download the PDF of an issued invoice or a proforma. It works for 15 minutes without signing in, for whoever has it: give it to the user, not to anyone else. To send the invoice to the customer use send_invoice_email.',
+    risk: 'read',
+    permission: API_KEY_PERMISSIONS.INVOICES.READ,
+    input: invoiceIdInput,
+    run: ({ invoiceId }, { api, organizationId }) => api.request('POST', invoicePath(organizationId, invoiceId, '/download-link')),
   }),
   defineOrganizationTool({
     name: 'list_invoice_series',
@@ -131,10 +159,21 @@ export const invoiceTools = [
     permission: API_KEY_PERMISSIONS.INVOICES.CREATE,
     input: {
       ...invoiceDraftFields,
+      dueDate: invoiceDraftFields.dueDate.default(null),
       currency: invoiceDraftFields.currency.default('EUR'),
       withholdingPercent: invoiceDraftFields.withholdingPercent.default(0),
+      isProforma: z.boolean().default(false).describe('A proforma (factura proforma): no number and no fiscal value until convert_proforma'),
     },
-    run: (draft, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/invoicing/invoices'), toDraftBody(draft)),
+    run: ({ isProforma, ...draft }, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/invoicing/invoices'), { ...toDraftBody(draft), ...(isProforma ? { isProforma } : {}) }),
+  }),
+  defineOrganizationTool({
+    name: 'convert_proforma',
+    title: 'Convert proforma',
+    description: 'Turn an accepted proforma into a DRAFT invoice with the same lines. The proforma is kept. Each one can be converted once.',
+    risk: 'write',
+    permission: API_KEY_PERMISSIONS.INVOICES.CREATE,
+    input: { invoiceId: idSchema('ID of the proforma') },
+    run: ({ invoiceId }, { api, organizationId }) => api.request('POST', invoicePath(organizationId, invoiceId, '/convert')),
   }),
   defineOrganizationTool({
     name: 'import_issued_invoice',
@@ -156,14 +195,14 @@ export const invoiceTools = [
       equivalenceSurcharge: invoiceDraftFields.equivalenceSurcharge,
     },
     run: ({ documentId, number, isPaid, ...draft }, { api, organizationId }) => {
-      const { seriesId: _seriesId, salesRepresentativeId: _salesRepresentativeId, terms: _terms, templateId: _templateId, ...body } = toDraftBody(draft);
+      const { seriesId: _seriesId, salesRepresentativeId: _salesRepresentativeId, terms: _terms, templateId: _templateId, instalments: _instalments, ...body } = toDraftBody(draft);
       return api.request('POST', organizationPath(organizationId, '/invoicing/invoices/import'), { ...body, documentId, number, isPaid });
     },
   }),
   defineOrganizationTool({
     name: 'update_invoice_draft',
     title: 'Update invoice draft',
-    description: 'Change a DRAFT invoice. Only the fields you pass change; if you pass items they REPLACE all the lines. Issued invoices cannot be edited (legal requirement): void or rectify them instead.',
+    description: 'Change a DRAFT invoice. Only the fields you pass change; if you pass items they REPLACE all the lines. If it was paid in instalments and the amount or the due date changes, pass the instalments again: otherwise it goes back to a single due date. Issued invoices cannot be edited (legal requirement): void or rectify them instead.',
     risk: 'write',
     permission: API_KEY_PERMISSIONS.INVOICES.UPDATE,
     input: {
@@ -177,11 +216,15 @@ export const invoiceTools = [
       currency: invoiceDraftFields.currency.optional(),
       notes: invoiceDraftFields.notes,
       terms: invoiceDraftFields.terms,
+      paymentMethod: invoiceDraftFields.paymentMethod,
+      instalments: invoiceDraftFields.instalments,
       withholdingPercent: invoiceDraftFields.withholdingPercent.optional(),
       equivalenceSurcharge: invoiceDraftFields.equivalenceSurcharge,
     },
     run: async ({ invoiceId, ...changes }, { api, organizationId }) => {
       const { invoice } = await api.request<{ invoice: StoredInvoice }>('GET', invoicePath(organizationId, invoiceId));
+      // The API goes back to a single due date unless the instalments are sent again, and they only fit an unchanged amount
+      const keepsInstalments = [changes.items, changes.dueDate, changes.withholdingPercent, changes.equivalenceSurcharge].every(change => change === undefined) && (invoice.instalments ?? []).length > 1;
 
       const draft: DraftInput = {
         customerId: invoice.customerId,
@@ -192,6 +235,8 @@ export const invoiceTools = [
         currency: invoice.currency,
         notes: invoice.notes,
         terms: invoice.terms,
+        paymentMethod: invoice.paymentMethod,
+        instalments: keepsInstalments ? invoice.instalments?.map(({ dueDate, amountMinor }) => ({ dueDate, amount: minorToAmount(amountMinor) })) : undefined,
         templateId: invoice.templateId,
         withholdingPercent: bpsToPercent(invoice.withholdingRateBps),
         equivalenceSurcharge: invoice.equivalenceSurcharge,

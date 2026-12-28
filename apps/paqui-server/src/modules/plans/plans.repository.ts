@@ -3,7 +3,7 @@ import type { OrganizationPlanRecord } from './plans.types';
 import { injectArguments } from '@corentinth/chisels';
 import { isDocumentSizeLimitEnabled } from '../documents/documents.models';
 import { IN_BYTES } from '../shared/units';
-import { FREE_PLAN_ID, PLUS_PLAN_ID, PRO_PLAN_ID } from './plans.constants';
+import { FREE_PLAN_ID, PLUS_PLAN_ID, PRO_PLAN_ID, STANDARD_PLAN_ID } from './plans.constants';
 import { createPlanNotFoundError } from './plans.errors';
 
 export type PlansRepository = ReturnType<typeof createPlansRepository>;
@@ -34,6 +34,16 @@ export function getOrganizationPlansRecords({ config }: { config: Config }) {
         maxDocumentStorageBytes: isFreePlanUnlimited ? Number.POSITIVE_INFINITY : 500 * IN_BYTES.MEGABYTE,
         maxIntakeEmailsCount: isFreePlanUnlimited ? Number.POSITIVE_INFINITY : 1,
         maxOrganizationsMembersCount: isFreePlanUnlimited ? Number.POSITIVE_INFINITY : 3,
+        maxFileSize: isDocumentSizeLimitEnabled({ maxUploadSize }) ? maxUploadSize : Number.POSITIVE_INFINITY,
+      },
+    },
+    [STANDARD_PLAN_ID]: {
+      id: STANDARD_PLAN_ID,
+      name: 'Paqui',
+      limits: {
+        maxDocumentStorageBytes: Number.POSITIVE_INFINITY,
+        maxIntakeEmailsCount: Number.POSITIVE_INFINITY,
+        maxOrganizationsMembersCount: Number.POSITIVE_INFINITY,
         maxFileSize: isDocumentSizeLimitEnabled({ maxUploadSize }) ? maxUploadSize : Number.POSITIVE_INFINITY,
       },
     },

@@ -1,32 +1,40 @@
 import type Stripe from 'stripe';
-import type { PlansRepository } from '../plans/plans.repository';
+import type { Config } from '../config/config.types';
+import type { OrganizationsRepository } from '../organizations/organizations.repository';
 import type { Logger } from '../shared/logger/logger';
 import type { SubscriptionsRepository } from './subscriptions.repository';
 import type { SubscriptionsServices } from './subscriptions.services';
-import { createOrganizationNotFoundError } from '../organizations/organizations.errors';
+import { STANDARD_PLAN_ID } from '../plans/plans.constants';
+import { getOrganizationPlansRecords } from '../plans/plans.repository';
 import { createLogger } from '../shared/logger/logger';
 import { isNil } from '../shared/utils';
 import { coerceStripeTimestampToDate } from './subscriptions.models';
 
 export async function handleStripeWebhookEvent({
   event,
-  plansRepository,
+  config,
+  organizationsRepository,
   subscriptionsRepository,
   subscriptionsServices,
   logger = createLogger({ namespace: 'subscriptions' }),
 }: {
   event: Stripe.Event;
   subscriptionsRepository: SubscriptionsRepository;
-  plansRepository: PlansRepository;
+  config: Config;
+  organizationsRepository: OrganizationsRepository;
   subscriptionsServices: SubscriptionsServices;
   logger?: Logger;
 }) {
   if (event.type === 'customer.subscription.created' || event.type === 'customer.subscription.updated') {
     const subscriptionId = event.data.object.id;
-    const organizationId = event.data.object.metadata.organizationId;
+    const { customer } = event.data.object;
+    const organizationId = event.data.object.metadata.organizationId
+      ?? (await organizationsRepository.getOrganizationByCustomerId({ customerId: typeof customer === 'string' ? customer : customer.id })).organization?.id;
 
+    // The Stripe account may charge for other things than Paqui
     if (isNil(organizationId)) {
-      throw createOrganizationNotFoundError();
+      logger.info({ subscriptionId, eventType: event.type }, 'Ignored a subscription that belongs to no organization');
+      return;
     }
 
     // Fetch current state from Stripe (source of truth) to handle out-of-order webhooks
@@ -53,44 +61,9 @@ export async function handleStripeWebhookEvent({
       stripeSubscription = event.data.object;
     }
 
-    // Extract data from current Stripe state
-    const subscriptionItem = stripeSubscription.items.data[0];
+    const { status } = await saveStripeSubscription({ stripeSubscription, organizationId, config, subscriptionsRepository });
 
-    if (!subscriptionItem) {
-      throw new Error(`Subscription ${subscriptionId} has no items`);
-    }
-
-    const customerId = typeof stripeSubscription.customer === 'string'
-      ? stripeSubscription.customer
-      : stripeSubscription.customer.id;
-    const currentPeriodEnd = coerceStripeTimestampToDate(stripeSubscription.current_period_end);
-    const currentPeriodStart = coerceStripeTimestampToDate(stripeSubscription.current_period_start);
-    const cancelAtPeriodEnd = stripeSubscription.cancel_at_period_end;
-    const status = stripeSubscription.status;
-
-    // Look up the plan - this might fail if price ID is misconfigured
-    const { organizationPlan } = await plansRepository.getOrganizationPlanByPriceId({ priceId: subscriptionItem.price.id });
-
-    // Upsert subscription with current state from Stripe
-    await subscriptionsRepository.upsertSubscription({
-      id: subscriptionId,
-      organizationId,
-      planId: organizationPlan.id,
-      seatsCount: organizationPlan.limits.maxOrganizationsMembersCount,
-      customerId,
-      status,
-      currentPeriodEnd,
-      currentPeriodStart,
-      cancelAtPeriodEnd,
-    });
-
-    logger.info({
-      subscriptionId,
-      customerId,
-      status,
-      planId: organizationPlan.id,
-      eventType: event.type,
-    }, 'Subscription synced from Stripe current state');
+    logger.info({ subscriptionId, status, eventType: event.type }, 'Subscription synced from Stripe current state');
 
     return;
   }
@@ -109,4 +82,36 @@ export async function handleStripeWebhookEvent({
 
     logger.info({ subscriptionId }, 'Subscription canceled');
   }
+}
+
+/** Keeps our copy of a Stripe subscription. A price that is not of a known plan is one agreed with an admin. */
+export async function saveStripeSubscription({ stripeSubscription, organizationId, config, subscriptionsRepository }: {
+  stripeSubscription: Stripe.Subscription;
+  organizationId: string;
+  config: Config;
+  subscriptionsRepository: SubscriptionsRepository;
+}) {
+  const { id, customer, status } = stripeSubscription;
+  const [item] = stripeSubscription.items.data;
+
+  if (!item) {
+    throw new Error(`Subscription ${id} has no items`);
+  }
+
+  const { organizationPlans } = getOrganizationPlansRecords({ config });
+  const plan = Object.values(organizationPlans).find(({ monthlyPriceId, annualPriceId }) => [monthlyPriceId, annualPriceId].includes(item.price.id));
+
+  await subscriptionsRepository.upsertSubscription({
+    id,
+    organizationId,
+    planId: plan?.id ?? STANDARD_PLAN_ID,
+    seatsCount: plan?.limits.maxOrganizationsMembersCount ?? item.quantity ?? 1,
+    customerId: typeof customer === 'string' ? customer : customer.id,
+    status,
+    currentPeriodEnd: coerceStripeTimestampToDate(stripeSubscription.current_period_end),
+    currentPeriodStart: coerceStripeTimestampToDate(stripeSubscription.current_period_start),
+    cancelAtPeriodEnd: stripeSubscription.cancel_at_period_end,
+  });
+
+  return { status };
 }

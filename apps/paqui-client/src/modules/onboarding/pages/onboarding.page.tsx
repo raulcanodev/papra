@@ -1,9 +1,13 @@
 import type { Component } from 'solid-js';
+import type { SetupMode } from '../components/setup-choice.component';
 import type { OnboardingStatus } from '../onboarding.services';
 import { Navigate, useParams, useSearchParams } from '@solidjs/router';
 import { useQuery } from '@tanstack/solid-query';
 import { createEffect, createSignal, Match, Switch } from 'solid-js';
+import { fetchConnections } from '@/modules/connections/connections.services';
+import { AgentSetup } from '../components/agent-setup.component';
 import { OnboardingFlow } from '../components/onboarding-flow.component';
+import { SetupChoice } from '../components/setup-choice.component';
 import { fetchOnboardingStatus } from '../onboarding.services';
 import { isOnboardingFlow } from '../onboarding.steps';
 
@@ -31,6 +35,40 @@ function useInitialOnboardingStatus({ enabled = () => true }: { enabled?: () => 
   return { getStatus };
 }
 
+/**
+ * Someone setting up their company for the first time chooses how: with their own agent or step by step.
+ * Whoever already took a step, or connected their agent, goes straight back to what they were doing.
+ */
+const NewUserSetup: Component<{ status: OnboardingStatus }> = (props) => {
+  const [getChosenMode, setChosenMode] = createSignal<SetupMode>();
+  // The agent may have done part of it before the user went on by hand
+  const [getLatestStatus, setLatestStatus] = createSignal(props.status);
+  const connectionsQuery = useQuery(() => ({ queryKey: ['connections'], queryFn: fetchConnections }));
+
+  const getMode = () => getChosenMode()
+    ?? (props.status.user.step !== null ? 'guided' : undefined)
+    ?? ((connectionsQuery.data?.connections.length ?? 0) > 0 ? 'agent' : undefined);
+
+  return (
+    <Switch fallback={<Loading />}>
+      <Match when={getMode() === 'guided'}>
+        <OnboardingFlow flow="new-user" initialStep={getLatestStatus().user.step} initialOrganizationId={getLatestStatus().pendingOrganizations[0]?.id ?? null} />
+      </Match>
+      <Match when={getMode() === 'agent'}>
+        <AgentSetup
+          onChooseGuided={(status) => {
+            setLatestStatus(current => status ?? current);
+            setChosenMode('guided');
+          }}
+        />
+      </Match>
+      <Match when={!connectionsQuery.isLoading}>
+        <SetupChoice onChoose={setChosenMode} />
+      </Match>
+    </Switch>
+  );
+};
+
 /** First-run onboarding: setting up the user's company, or joining the one they were invited to. */
 export const OnboardingPage: Component = () => {
   const { getStatus } = useInitialOnboardingStatus();
@@ -51,13 +89,7 @@ export const OnboardingPage: Component = () => {
         {status => <OnboardingFlow flow="invited-user" initialStep={status().user.step} />}
       </Match>
       <Match when={getFlow() === 'new-user' && getStatus()}>
-        {status => (
-          <OnboardingFlow
-            flow="new-user"
-            initialStep={status().user.step}
-            initialOrganizationId={status().pendingOrganizations[0]?.id ?? null}
-          />
-        )}
+        {status => <NewUserSetup status={status()} />}
       </Match>
     </Switch>
   );

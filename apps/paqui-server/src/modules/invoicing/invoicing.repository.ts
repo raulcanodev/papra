@@ -1,7 +1,8 @@
 /* eslint-disable style/max-statements-per-line */
 import type { Database } from '../app/database/database.types';
 import type { FiscalProfileInput, ImportedInvoiceInput, InvoiceBrandingInput, InvoiceDraftInput, InvoiceSeriesInput, ProductInput, TaxRateInput } from './invoicing.models';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray, or } from 'drizzle-orm';
+import type { InvoiceListFilters } from './invoicing.schemas';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { createContactNotFoundError } from '../contacts/contacts.errors';
 import { createContactsRepository } from '../contacts/contacts.repository';
 import { contactsTable } from '../contacts/contacts.table';
@@ -10,6 +11,7 @@ import { createDocumentNotFoundError } from '../documents/documents.errors';
 import { documentsTable } from '../documents/documents.table';
 import { createDueDatesRepository } from '../due-dates/due-dates.repository';
 import { purchaseInvoicesTable } from '../purchases/purchases.tables';
+import { getIsoDateRange } from '../shared/date';
 import { createFiscalProfileRequiredError, createInvoiceDeliveryNotesUnavailableError, createInvoiceDocumentAlreadyRegisteredError, createInvoiceNotEditableError, createInvoiceNotFoundError, createInvoiceNotImportedError, createInvoiceNotIssuableError, createInvoiceNotProformaError, createInvoiceNumberTakenError, createProformaAlreadyConvertedError } from './invoicing.errors';
 import { calculateInvoiceTotals, formatInvoiceNumber } from './invoicing.models';
 import { invoiceEventsTable, invoiceItemsTable, invoiceSeriesTable, invoicesTable, invoicingBrandingTable, invoicingProductsTable, invoicingProfilesTable, invoicingTaxRatesTable } from './invoicing.tables';
@@ -34,7 +36,7 @@ export function createInvoicingRepository({ db }: { db: Database }) {
     updateTaxRate: async (args: { organizationId: string; taxRateId: string; taxRate: TaxRateInput }) => updateTaxRate({ db, ...args }),
     getBranding: async (args: { organizationId: string }) => getBranding({ db, ...args }),
     upsertBranding: async (args: { organizationId: string; branding: InvoiceBrandingInput }) => upsertBranding({ db, ...args }),
-    listInvoices: async (args: { organizationId: string; status?: string }) => listInvoices({ db, ...args }),
+    listInvoices: async (args: { organizationId: string } & InvoiceListFilters) => listInvoices({ db, ...args }),
     getInvoice: async (args: { organizationId: string; invoiceId: string }) => getInvoice({ db, ...args }),
     createInvoice: async (args: { organizationId: string; draft: InvoiceDraftInput; userId: string }) => createInvoice({ db, ...args }),
     importIssuedInvoice: async (args: { organizationId: string; input: ImportedInvoiceInput; userId: string }) => importIssuedInvoice({ db, ...args }),
@@ -187,12 +189,21 @@ async function ensureDefaultSeries({ db, organizationId }: { db: Database; organ
   return { series: created! };
 }
 
-async function listInvoices({ db, organizationId, status }: { db: Database; organizationId: string; status?: string }) {
+async function listInvoices({ db, organizationId, status, customerId, from, to, search = '' }: { db: Database; organizationId: string } & InvoiceListFilters) {
+  const period = getIsoDateRange({ from, to });
+  const searchPattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
   const invoices = await db.select({ invoice: invoicesTable, customerName: contactsTable.name, customerEmail: contactsTable.email, customerIcon: contactsTable.icon, customerIconColor: contactsTable.iconColor })
     .from(invoicesTable)
     .innerJoin(contactsTable, eq(invoicesTable.customerId, contactsTable.id))
     // Proformas are not invoices: they are only listed when asked for
-    .where(and(eq(invoicesTable.organizationId, organizationId), status !== undefined && status !== '' ? eq(invoicesTable.status, status) : ne(invoicesTable.status, 'proforma')))
+    .where(and(
+      eq(invoicesTable.organizationId, organizationId),
+      status !== undefined ? eq(invoicesTable.status, status) : ne(invoicesTable.status, 'proforma'),
+      customerId === undefined ? undefined : eq(invoicesTable.customerId, customerId),
+      period.from === undefined ? undefined : gte(invoicesTable.issueDate, period.from),
+      period.until === undefined ? undefined : lt(invoicesTable.issueDate, period.until),
+      search === '' ? undefined : or(ilike(invoicesTable.number, searchPattern), ilike(contactsTable.name, searchPattern)),
+    ))
     .orderBy(desc(invoicesTable.issueDate), desc(invoicesTable.createdAt));
   return { invoices: invoices.map(({ invoice, ...customer }) => ({ ...invoice, ...customer })) };
 }

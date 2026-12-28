@@ -286,6 +286,9 @@ importers:
       '@solidjs/router':
         specifier: ^0.14.10
         version: 0.14.10(solid-js@1.9.10)
+      '@stripe/stripe-js':
+        specifier: 5.10.0
+        version: 5.10.0
       '@tanstack/solid-query':
         specifier: ^5.90.3
         version: 5.90.3(solid-js@1.9.10)
@@ -458,9 +461,15 @@ importers:
       '@libsql/client':
         specifier: ^0.14.0
         version: 0.14.0
+      '@modelcontextprotocol/sdk':
+        specifier: 1.29.0
+        version: 1.29.0(zod@3.25.76)
       '@paqui/lecture':
         specifier: workspace:*
         version: link:../../packages/lecture
+      '@paqui/mcp-server':
+        specifier: workspace:*
+        version: link:../../packages/mcp-server
       '@paqui/search-parser':
         specifier: workspace:*
         version: link:../../packages/search-parser
@@ -4191,6 +4200,10 @@ packages:
 
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
+
+  '@stripe/stripe-js@5.10.0':
+    resolution: {integrity: sha512-PTigkxMdMUP6B5ISS7jMqJAKhgrhZwjprDqR1eATtFfh0OpKVNp110xiH+goeVdrJ29/4LeZJR4FaHHWstsu0A==}
+    engines: {node: '>=12.16'}
 
   '@stylistic/eslint-plugin@5.7.1':
     resolution: {integrity: sha512-zjTUwIsEfT+k9BmXwq1QEFYsb4afBlsI1AXFyWQBgggMzwBFOuu92pGrE5OFx90IOjNl+lUbQoTG7f8S0PkOdg==}
@@ -15193,6 +15206,8 @@ snapshots:
   '@stablelib/base64@1.0.1': {}
 
   '@standard-schema/spec@1.1.0': {}
+
+  '@stripe/stripe-js@5.10.0': {}
 
   '@stylistic/eslint-plugin@5.7.1(eslint@9.39.2(jiti@2.6.1))':
     dependencies:

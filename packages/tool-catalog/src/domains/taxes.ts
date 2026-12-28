@@ -31,4 +31,18 @@ export const taxTools = [
       simulateCategory: simulatePurchase?.category,
     })),
   }),
+  defineOrganizationTool({
+    name: 'send_quarter_to_accountant',
+    title: 'Send quarter to accountant',
+    description: 'Email the accountant (gestoría) the books of a quarter: the tax estimate plus the issued and received invoices. Goes to the accountant email of the fiscal profile unless you pass another. Sends a real email: confirm the quarter and the address with the user.',
+    risk: 'destructive',
+    permission: API_KEY_PERMISSIONS.INVOICES.UPDATE,
+    input: {
+      year: z.number().int().min(2000).max(2100),
+      quarter: z.number().int().min(1).max(4),
+      to: z.string().trim().email().optional(),
+      saveAsAccountantEmail: z.boolean().default(false).describe('Keep this address for the next quarters'),
+    },
+    run: ({ year, quarter, to, saveAsAccountantEmail }, { api, organizationId }) => api.request('POST', organizationPath(organizationId, `/taxes/${year}/${quarter}/send`), { to, saveAsAccountantEmail }),
+  }),
 ];

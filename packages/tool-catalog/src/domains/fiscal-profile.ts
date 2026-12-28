@@ -3,7 +3,7 @@ import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, pick, withoutUndefined } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
 import { amountToMinor, percentToBps } from '../units';
-import { amountSchema, optionalText, percentSchema, READ_ONLY_NOTE } from './schemas';
+import { amountSchema, currencySchema, optionalText, percentSchema, READ_ONLY_NOTE } from './schemas';
 
 // Fields copied as they are between the stored profile and the update body
 const PASSTHROUGH_KEYS = [
@@ -55,6 +55,11 @@ export const fiscalProfileTools = [
       city: optionalText(),
       region: optionalText(),
       country: optionalText(),
+      currency: currencySchema.optional().describe('Currency of the invoices, EUR by default'),
+      locale: z.enum(['es-ES', 'en-GB', 'en-US']).optional().describe('Language and format of the invoices'),
+      templateId: z.enum(['minimal', 'classic']).optional().describe('Layout of the invoice PDF'),
+      defaultNotes: optionalText(5_000).describe('Notes every new invoice starts with'),
+      defaultTerms: optionalText(5_000).describe('Payment or legal terms every new invoice starts with'),
       paymentTermsDays: z.number().int().min(0).max(365).nullable().optional(),
       defaultWithholdingPercent: percentSchema('Default IRPF withholding on issued invoices.').optional(),
       legalForm: z.enum(['self_employed', 'company']).nullable().optional().describe('self_employed = autónomo, company = sociedad (SL, SA...)'),
@@ -66,6 +71,10 @@ export const fiscalProfileTools = [
     run: async ({ defaultWithholdingPercent, lastCorporateTaxQuotaAmount, ...changes }, { api, organizationId }) => {
       const path = organizationPath(organizationId, '/invoicing/profile');
       const { profile } = await api.request<{ profile: Record<string, unknown> | null }>('GET', path);
+
+      if (profile === null && changes.legalName === undefined) {
+        throw new Error('The fiscal profile is still empty: legalName is required the first time.');
+      }
 
       return api.request('PUT', path, {
         ...(profile === null ? {} : pick(profile, PASSTHROUGH_KEYS)),

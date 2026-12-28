@@ -21,6 +21,7 @@ COPY packages/webhooks/package.json packages/webhooks/package.json
 COPY packages/lecture/package.json packages/lecture/package.json
 COPY packages/search-parser/package.json packages/search-parser/package.json
 COPY packages/tool-catalog/package.json packages/tool-catalog/package.json
+COPY packages/mcp-server/package.json packages/mcp-server/package.json
 
 RUN pnpm install --frozen-lockfile --ignore-scripts
 

@@ -18,7 +18,7 @@ import { pick } from '../shared/objects';
 import { nullifyPositiveInfinity } from '../shared/utils';
 import { legacyValidateJsonBody, legacyValidateParams } from '../shared/validation/validation.legacy';
 import { createInvalidWebhookPayloadError, createOrganizationAlreadyHasSubscriptionError } from './subscriptions.errors';
-import { isSignatureHeaderFormatValid } from './subscriptions.models';
+import { isSignatureHeaderFormatValid, isStripeWebhookConfigured } from './subscriptions.models';
 import { createSubscriptionsRepository } from './subscriptions.repository';
 import { handleStripeWebhookEvent } from './subscriptions.usecases';
 
@@ -36,12 +36,12 @@ function setupStripeWebhookRoute({ app, config, db, subscriptionsServices }: Rou
   app.post('/api/stripe/webhook', async (context) => {
     const signature = getHeader({ context, name: 'stripe-signature' });
 
-    if (!isSignatureHeaderFormatValid(signature)) {
+    // The default secret is public: accepting it would let anyone forge a payment
+    if (!isStripeWebhookConfigured({ config }) || !isSignatureHeaderFormatValid(signature)) {
       throw createInvalidWebhookPayloadError();
     }
 
     const payload = await context.req.text();
-    const plansRepository = createPlansRepository({ config });
     const subscriptionsRepository = createSubscriptionsRepository({ db });
 
     const { event } = await subscriptionsServices.parseWebhookEvent({ payload, signature });
@@ -56,7 +56,8 @@ function setupStripeWebhookRoute({ app, config, db, subscriptionsServices }: Rou
 
     await handleStripeWebhookEvent({
       event,
-      plansRepository,
+      config,
+      organizationsRepository: createOrganizationsRepository({ db }),
       subscriptionsRepository,
       subscriptionsServices,
     });

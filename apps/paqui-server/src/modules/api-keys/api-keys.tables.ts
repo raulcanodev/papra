@@ -1,6 +1,7 @@
 import type { ApiKeyPermissions } from './api-keys.types';
 
 import { boolean, index, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { oauthClientsTable } from '../oauth/oauth.tables';
 import { organizationMembersTable } from '../organizations/organizations.table';
 import { createPrimaryKeyField, createTimestampColumns } from '../shared/db/columns.helpers';
 import { usersTable } from '../users/users.table';
@@ -23,6 +24,8 @@ export const apiKeysTable = pgTable(
     expiresAt: timestamp('expires_at', { mode: 'date', withTimezone: true, precision: 3 }),
     permissions: jsonb('permissions').notNull().$type<ApiKeyPermissions[]>().default([]),
     allOrganizations: boolean('all_organizations').notNull().default(false),
+    // Set on the keys Paqui creates when an app is connected by signing in: they are listed as connections, not as API keys
+    oauthClientId: text('oauth_client_id').references(() => oauthClientsTable.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
   },
   table => [
     // To get an API key by its token

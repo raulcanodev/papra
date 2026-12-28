@@ -165,7 +165,7 @@ function setupSoftDeleteOrganizationRoute({ app, db, config }: RouteDefinitionCo
 function setupGetOrganizationMembersRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/organizations/:organizationId/members',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:read'] }),
     legacyValidateParams(z.object({
       organizationId: organizationIdSchema,
     })),
@@ -261,7 +261,7 @@ function setupGetMembershipRoute({ app, db }: RouteDefinitionContext) {
 function setupInviteOrganizationMemberRoute({ app, db, config, emailsServices }: RouteDefinitionContext) {
   app.post(
     '/api/organizations/:organizationId/members/invitations',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:update'] }),
     legacyValidateJsonBody(z.object({
       email: z.string().email().toLowerCase(),
       role: z.enum([ORGANIZATION_ROLES.ADMIN, ORGANIZATION_ROLES.MEMBER]),
@@ -302,7 +302,7 @@ function setupInviteOrganizationMemberRoute({ app, db, config, emailsServices }:
 function setupGetOrganizationInvitationsRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/organizations/:organizationId/members/invitations',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:read'] }),
     legacyValidateParams(z.object({
       organizationId: organizationIdSchema,
     })),

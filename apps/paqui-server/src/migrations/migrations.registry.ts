@@ -37,6 +37,8 @@ import { optionalInvoiceDueDateMigration } from './list/0034-optional-invoice-du
 import { proformaInvoicesMigration } from './list/0035-proforma-invoices.migration';
 import { userLastSeenChangelogMigration } from './list/0036-user-last-seen-changelog.migration';
 import { invoiceNumberChoiceMigration } from './list/0037-invoice-number-choice.migration';
+import { oauthConnectionsMigration } from './list/0038-oauth-connections.migration';
+import { organizationBillingMigration } from './list/0039-organization-billing.migration';
 
 export const migrations: Migration[] = [
   postgresInitialSchemaMigration,
@@ -76,4 +78,6 @@ export const migrations: Migration[] = [
   proformaInvoicesMigration,
   userLastSeenChangelogMigration,
   invoiceNumberChoiceMigration,
+  oauthConnectionsMigration,
+  organizationBillingMigration,
 ];

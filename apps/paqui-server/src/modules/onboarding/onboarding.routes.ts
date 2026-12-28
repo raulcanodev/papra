@@ -27,7 +27,7 @@ export function registerOnboardingRoutes(context: RouteDefinitionContext) {
 function setupGetOnboardingRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/onboarding',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:read'] }),
     async (context) => {
       const { userId } = getUser({ context });
 
@@ -79,7 +79,7 @@ function setupGetOnboardingRoute({ app, db }: RouteDefinitionContext) {
 function setupUpdateUserOnboardingRoute({ app, db }: RouteDefinitionContext) {
   app.put(
     '/api/onboarding',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:update'] }),
     legacyValidateJsonBody(onboardingStateSchema),
     async (context) => {
       const { userId } = getUser({ context });
@@ -97,7 +97,7 @@ function setupUpdateUserOnboardingRoute({ app, db }: RouteDefinitionContext) {
 function setupUpdateOrganizationOnboardingRoute({ app, db }: RouteDefinitionContext) {
   app.put(
     '/api/organizations/:organizationId/onboarding',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:update'] }),
     legacyValidateParams(z.object({
       organizationId: organizationIdSchema,
     })),

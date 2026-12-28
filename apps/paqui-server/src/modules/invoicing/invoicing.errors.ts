@@ -77,3 +77,9 @@ export const createVerifactuModeLockedError = createErrorFactory({
   message: 'VERI*FACTU production mode cannot be disabled before the end of the calendar year',
   statusCode: 409,
 });
+
+export const createInvoiceDownloadLinkInvalidError = createErrorFactory({
+  code: 'invoicing.download_link_invalid',
+  message: 'This download link is not valid or has expired',
+  statusCode: 410,
+});

@@ -224,6 +224,9 @@ function saveDemoChangelogSeen(entryId: string) {
 // Step of a previewed onboarding flow, kept until the page reloads
 let demoOnboardingStep: string | null = null;
 
+// Until the page is reloaded
+let isDemoAgentConnected = true;
+
 const inMemoryApiMock: Record<string, { handler: any }> = {
   ...invoicingHandlers,
   ...pricingHandlers,
@@ -1015,6 +1018,24 @@ const inMemoryApiMock: Record<string, { handler: any }> = {
     },
   }),
 
+  ...defineHandler({
+    path: '/api/oauth/connections',
+    method: 'GET',
+    handler: async () => ({
+      connections: isDemoAgentConnected
+        ? [{ id: 'demo-connection', name: 'ChatGPT', access: 'full', createdAt: new Date(Date.now() - 12 * 24 * 60 * 60 * 1_000), lastUsedAt: new Date(Date.now() - 3 * 60 * 60 * 1_000) }]
+        : [],
+    }),
+  }),
+
+  ...defineHandler({
+    path: '/api/oauth/connections/:connectionId',
+    method: 'DELETE',
+    handler: async () => {
+      isDemoAgentConnected = false;
+    },
+  }),
+
   // The demo account is already set up; the onboarding can still be previewed with `/onboarding?flow=new-user` in development
   ...defineHandler({
     path: '/api/onboarding',
@@ -1171,6 +1192,19 @@ const inMemoryApiMock: Record<string, { handler: any }> = {
 
       return { activities };
     },
+  }),
+
+  // The demo pays nothing
+  ...defineHandler({
+    path: '/api/organizations/:organizationId/billing',
+    method: 'GET',
+    handler: async () => ({ billing: { status: 'free', isOwner: true, owner: { name: 'Demo', email: 'demo@example.com' }, subscription: null } }),
+  }),
+
+  ...defineHandler({
+    path: '/api/organizations/:organizationId/billing/details',
+    method: 'GET',
+    handler: async () => ({ price: null, nextPayment: null, invoices: [] }),
   }),
 
   ...defineHandler({

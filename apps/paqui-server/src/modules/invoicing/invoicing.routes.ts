@@ -8,6 +8,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { requireAuthentication } from '../app/auth/auth.middleware';
 import { getUser } from '../app/auth/auth.models';
+import { getServerBaseUrl } from '../config/config.models';
 import { CUSTOM_PROPERTY_ENTITY_TYPES } from '../custom-properties/custom-properties.constants';
 import { saveEntityWithCustomProperties } from '../custom-properties/entity-custom-properties.usecases';
 import { createDocumentFoldersRepository } from '../documents/document-folders.repository';
@@ -19,7 +20,8 @@ import { createOrganizationsRepository } from '../organizations/organizations.re
 import { ensureUserIsInOrganization } from '../organizations/organizations.usecases';
 import { collectStreamToFile } from '../shared/streams/stream.convertion';
 import { legacyValidateJsonBody, legacyValidateParams, legacyValidateQuery } from '../shared/validation/validation.legacy';
-import { createInvoiceEmailRequiredError, createInvoiceNotFoundError, createInvoiceNotIssuableError } from './invoicing.errors';
+import { createInvoiceDownloadToken, INVOICE_DOWNLOAD_PATH, readInvoiceDownloadToken } from './invoice-download-links.models';
+import { createInvoiceDownloadLinkInvalidError, createInvoiceEmailRequiredError, createInvoiceNotFoundError, createInvoiceNotIssuableError } from './invoicing.errors';
 import { getInvoicePayableMinor } from './invoicing.models';
 import { getInvoiceLabels, getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
 import { renderInvoicePreviewPdf, renderProformaPdf } from './invoicing.preview';
@@ -42,7 +44,7 @@ export function registerInvoicingRoutes(context: RouteDefinitionContext) {
 
 function setupVerifactuRoutes({ app, db }: RouteDefinitionContext) {
   const params = z.object({ organizationId: organizationIdSchema });
-  app.get('/api/organizations/:organizationId/invoicing/verifactu/configuration', requireAuthentication(), legacyValidateParams(params), async (context) => {
+  app.get('/api/organizations/:organizationId/invoicing/verifactu/configuration', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(params), async (context) => {
     const { organizationId } = context.req.valid('param');
     await authorizeMember({ context, db, organizationId });
     return context.json(await createVerifactuRepository({ db }).getConfiguration({ organizationId }));
@@ -77,11 +79,11 @@ function setupSeriesRoutes({ app, db }: RouteDefinitionContext) {
     await repository.ensureDefaultSeries({ organizationId });
     return context.json(await repository.listSeries({ organizationId }));
   });
-  app.post('/api/organizations/:organizationId/invoicing/series', requireAuthentication(), legacyValidateParams(z.object({ organizationId: organizationIdSchema })), legacyValidateJsonBody(invoiceSeriesSchema), async (context) => {
+  app.post('/api/organizations/:organizationId/invoicing/series', requireAuthentication({ apiKeyPermissions: ['invoices:create'] }), legacyValidateParams(z.object({ organizationId: organizationIdSchema })), legacyValidateJsonBody(invoiceSeriesSchema), async (context) => {
     const { organizationId } = context.req.valid('param'); await authorizeMember({ context, db, organizationId });
     return context.json(await createInvoicingRepository({ db }).createSeries({ organizationId, series: context.req.valid('json') }), 201);
   });
-  app.put('/api/organizations/:organizationId/invoicing/series/:resourceId', requireAuthentication(), legacyValidateParams(resourceParams), legacyValidateJsonBody(invoiceSeriesSchema), async (context) => {
+  app.put('/api/organizations/:organizationId/invoicing/series/:resourceId', requireAuthentication({ apiKeyPermissions: ['invoices:update'] }), legacyValidateParams(resourceParams), legacyValidateJsonBody(invoiceSeriesSchema), async (context) => {
     const { organizationId, resourceId: seriesId } = context.req.valid('param'); await authorizeMember({ context, db, organizationId });
     return context.json(await createInvoicingRepository({ db }).updateSeries({ organizationId, seriesId, series: context.req.valid('json') }));
   });
@@ -127,21 +129,20 @@ function setupCatalogRoutes({ app, db }: RouteDefinitionContext) {
     return context.body(null, 204);
   });
 
-  app.get('/api/organizations/:organizationId/invoicing/branding', requireAuthentication(), legacyValidateParams(organizationParams), async (context) => {
+  app.get('/api/organizations/:organizationId/invoicing/branding', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(organizationParams), async (context) => {
     const { organizationId } = context.req.valid('param'); await authorizeMember({ context, db, organizationId }); return context.json(await createInvoicingRepository({ db }).getBranding({ organizationId }));
   });
-  app.put('/api/organizations/:organizationId/invoicing/branding', requireAuthentication(), legacyValidateParams(organizationParams), legacyValidateJsonBody(invoiceBrandingSchema), async (context) => {
+  app.put('/api/organizations/:organizationId/invoicing/branding', requireAuthentication({ apiKeyPermissions: ['invoices:update'] }), legacyValidateParams(organizationParams), legacyValidateJsonBody(invoiceBrandingSchema), async (context) => {
     const { organizationId } = context.req.valid('param'); await authorizeMember({ context, db, organizationId }); return context.json(await createInvoicingRepository({ db }).upsertBranding({ organizationId, branding: context.req.valid('json') }));
   });
 }
 
 function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
-  const { app, db } = routeContext;
+  const { app, db, config } = routeContext;
   app.get('/api/organizations/:organizationId/invoicing/invoices', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(z.object({ organizationId: organizationIdSchema })), legacyValidateQuery(invoiceListQuerySchema), async (context) => {
     const { organizationId } = context.req.valid('param');
-    const { status } = context.req.valid('query');
     await authorizeMember({ context, db, organizationId });
-    return context.json(await createInvoicingRepository({ db }).listInvoices({ organizationId, status: Array.isArray(status) ? status[0] : status }));
+    return context.json(await createInvoicingRepository({ db }).listInvoices({ organizationId, ...context.req.valid('query') }));
   });
 
   // The PDF of the form as it is, watermarked, nothing saved: what the invoice would look like issued now
@@ -234,6 +235,40 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
       'Content-Type': file.contentType,
       'Content-Disposition': `attachment; filename="${safeFileName(file.filename)}"`,
       'Cache-Control': 'private, no-store',
+    });
+  });
+
+  // A link anyone can open for a few minutes: agents cannot hand over a file, they hand over where to download it
+  app.post('/api/organizations/:organizationId/invoicing/invoices/:resourceId/download-link', requireAuthentication({ apiKeyPermissions: ['invoices:read'] }), legacyValidateParams(resourceParams), async (context) => {
+    const { organizationId, resourceId: invoiceId } = context.req.valid('param');
+    await authorizeMember({ context, db, organizationId });
+    const { invoice } = await createInvoicingRepository({ db }).getInvoice({ organizationId, invoiceId });
+    if (!invoice) {
+      throw createInvoiceNotFoundError();
+    }
+    if (invoice.status === 'draft') {
+      throw createInvoiceNotIssuableError();
+    }
+    const { token, expiresAt } = createInvoiceDownloadToken({ organizationId, invoiceId, secret: config.auth.secret });
+    const { serverBaseUrl } = getServerBaseUrl({ config });
+    return context.json({ url: `${serverBaseUrl}${INVOICE_DOWNLOAD_PATH}/${token}`, expiresAt });
+  });
+
+  app.get(`${INVOICE_DOWNLOAD_PATH}/:token`, async (context) => {
+    const link = readInvoiceDownloadToken({ token: context.req.param('token'), secret: config.auth.secret });
+    if (link === null) {
+      throw createInvoiceDownloadLinkInvalidError();
+    }
+    const { invoice } = await createInvoicingRepository({ db }).getInvoice(link);
+    if (!invoice || invoice.status === 'draft') {
+      throw createInvoiceNotFoundError();
+    }
+    const { file } = await getInvoiceFile({ routeContext, organizationId: link.organizationId, invoice, locale: getRequestInvoiceLocale(context) });
+    return context.body(new Uint8Array(file.content), 200, {
+      'Content-Type': file.contentType,
+      'Content-Disposition': `attachment; filename="${safeFileName(file.filename)}"`,
+      'Cache-Control': 'private, no-store',
+      'Referrer-Policy': 'no-referrer',
     });
   });
 

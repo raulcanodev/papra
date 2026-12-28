@@ -8,8 +8,8 @@ import { purchaseInvoicesTable } from '../purchases/purchases.tables';
 import { buildMonthlyComparison, buildRanking, getDashboardPeriods } from './dashboard.models';
 
 // Invoices that count as billed: a draft is not revenue yet and a voided invoice is not revenue anymore
-const BILLED_INVOICE_STATUSES = ['issued', 'sent', 'paid'];
-const UNPAID_INVOICE_STATUSES = ['issued', 'sent'];
+export const BILLED_INVOICE_STATUSES = ['issued', 'sent', 'paid'];
+export const UNPAID_INVOICE_STATUSES = ['issued', 'sent'];
 
 const TOP_CUSTOMERS_LIMIT = 5;
 const SALES_REPRESENTATIVES_LIMIT = 8;

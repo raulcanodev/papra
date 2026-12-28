@@ -3,6 +3,7 @@ import { A } from '@solidjs/router';
 import { useQuery } from '@tanstack/solid-query';
 import { createSolidTable, flexRender, getCoreRowModel, getPaginationRowModel } from '@tanstack/solid-table';
 import { createSignal, For, Show } from 'solid-js';
+import { BillingStatusBadge } from '@/modules/billing/components/billing-status-badge.component';
 import { RelativeTime } from '@/modules/i18n/components/RelativeTime';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { Button } from '@/modules/ui/components/button';
@@ -60,6 +61,11 @@ export const AdminListOrganizationsPage: Component = () => {
             {data.getValue<number>()}
           </div>
         ),
+      },
+      {
+        header: t('admin.billing.title'),
+        accessorKey: 'billingStatus',
+        cell: data => <BillingStatusBadge status={data.row.original.billingStatus ?? 'free'} />,
       },
       {
         header: t('admin.organizations.table.created'),

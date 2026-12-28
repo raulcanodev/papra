@@ -137,7 +137,15 @@ export const importedInvoiceSchema = z.object({
 
 export const invoiceListQuerySchema = z.object({
   status: z.enum(INVOICE_STATUSES).optional(),
+  customerId: z.string().trim().min(1).max(64).optional(),
+  // Issue dates, both days included
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  // Part of the invoice number or of the customer name
+  search: z.string().trim().max(100).optional(),
 });
+
+export type InvoiceListFilters = z.infer<typeof invoiceListQuerySchema>;
 
 export const verifactuConfigurationSchema = z.object({
   mode: z.enum(VERIFACTU_MODES),

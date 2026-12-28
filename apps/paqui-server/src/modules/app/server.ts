@@ -4,6 +4,8 @@ import { Hono } from 'hono';
 import { secureHeaders } from 'hono/secure-headers';
 import { createAiUsageContextMiddleware } from '../ai-usage/ai-usage.context';
 import { createApiKeyMiddleware } from '../api-keys/api-keys.middlewares';
+import { registerMcpRoutes } from '../mcp/mcp.routes';
+import { registerOauthMetadataRoutes } from '../oauth/oauth.routes';
 import { createLoggerMiddleware } from '../shared/logger/logger.middleware';
 import { createCorsMiddleware } from './middlewares/cors.middleware';
 import { registerErrorMiddleware } from './middlewares/errors.middleware';
@@ -22,6 +24,8 @@ export function createServer(dependencies: GlobalDependencies) {
   app.use(secureHeaders());
 
   registerErrorMiddleware({ app });
+  registerOauthMetadataRoutes({ app, config });
+  registerMcpRoutes({ app, db, config });
   registerStaticAssetsRoutes({ app, config });
 
   app.use(createApiKeyMiddleware({ db }));

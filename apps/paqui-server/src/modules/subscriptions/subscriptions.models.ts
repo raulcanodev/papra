@@ -1,3 +1,4 @@
+import type { Config } from '../config/config.types';
 import type { Subscription } from './subscriptions.types';
 import { isNil, isNonEmptyString } from '../shared/utils';
 
@@ -56,4 +57,10 @@ export function doesSubscriptionBlockDeletion(subscription: Subscription | null 
 
   // All other subscription statuses block deletion
   return true;
+}
+
+export function isStripeWebhookConfigured({ config }: { config: Config }) {
+  const { stripeWebhookSecret } = config.subscriptions;
+
+  return stripeWebhookSecret !== '' && stripeWebhookSecret !== 'change-me';
 }

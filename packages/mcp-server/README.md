@@ -14,7 +14,7 @@ The local transport includes `upload_document`, because it is allowed to read a 
 
 ## Tools
 
-The tools come from the shared catalog (`@paqui/tool-catalog`, see its README for the complete list with risk level and API key permission): organizations, workspace search, documents, tags, contacts (customers, suppliers, sales representatives), products and tax rates, issued invoices, received invoices, fiscal profile, quarterly taxes, fiscal calendar and a Spanish tax reference. Each tool needs the matching API key permission, so a key can be limited to read-only.
+The tools come from the shared catalog (`@paqui/tool-catalog`, see its README for the complete list with risk level and API key permission): organizations, workspace search, documents, tags, contacts (customers, suppliers, sales representatives), products and tax rates, issued invoices, delivery notes, price lists, due dates, received invoices, business figures, the set-up of the account and its invoicing, team, fiscal profile, quarterly taxes, fiscal calendar and a Spanish tax reference. Each tool needs the matching API key permission, so a key can be limited to read-only.
 
 ## Adding tools
 

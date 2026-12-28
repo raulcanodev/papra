@@ -42,6 +42,7 @@ function setValidParams(path: string) {
     .replaceAll(':quarter', '3')
     .replaceAll(':entityType', 'customer')
     .replaceAll(':entityId', 'cus_333333333333333333333333')
+    .replaceAll(':connectionId', 'api_key_777777777777777777777777')
     .replaceAll(':resourceId', 'resource_333333333333333333333333');
 
   // throw if there are any remaining params
@@ -64,6 +65,20 @@ describe('server routes', () => {
 
       // Authentication is handled by payload signature verification
       'POST /api/intake-emails/ingest',
+
+      // How an app discovers where to sign in, registers and exchanges its code: it has no session yet
+      'GET /.well-known/oauth-protected-resource',
+      'GET /.well-known/oauth-protected-resource/mcp',
+      'GET /.well-known/oauth-authorization-server',
+      'GET /.well-known/oauth-authorization-server/mcp',
+      'POST /api/oauth/register',
+      'POST /api/oauth/token',
+
+      // Asks for authentication with the 401 of the MCP protocol, tested in mcp.e2e.test.ts
+      'ALL /mcp',
+
+      // The PDF link an agent gives to the user: authorized by its signed token, which expires
+      'GET /api/invoice-downloads/:token',
 
       // Stripe stuff
       'POST /api/stripe/webhook',

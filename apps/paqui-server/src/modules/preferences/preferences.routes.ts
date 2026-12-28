@@ -19,7 +19,7 @@ export function registerPreferencesRoutes(context: RouteDefinitionContext) {
 function setupGetPreferencesRoute({ app, db }: RouteDefinitionContext) {
   app.get(
     '/api/organizations/:organizationId/preferences',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:read'] }),
     legacyValidateParams(paramsSchema),
     async (context) => {
       const { userId } = getUser({ context });
@@ -37,7 +37,7 @@ function setupGetPreferencesRoute({ app, db }: RouteDefinitionContext) {
 function setupUpdatePreferencesRoute({ app, db }: RouteDefinitionContext) {
   app.patch(
     '/api/organizations/:organizationId/preferences',
-    requireAuthentication(),
+    requireAuthentication({ apiKeyPermissions: ['organizations:update'] }),
     legacyValidateParams(paramsSchema),
     legacyValidateJsonBody(memberPreferencesPatchSchema),
     async (context) => {
