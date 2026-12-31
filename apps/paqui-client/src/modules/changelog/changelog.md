@@ -7,6 +7,7 @@
 - ¿Tu cliente solo paga el 15, o el 10 y el 20? Ponle sus **días de pago** y busco el siguiente, sin adelantarme al plazo. Y nunca en fin de semana, que hasta yo descanso.
 - Tus facturas ya dicen la **forma de pago**, para que nadie se haga el despistado. ¿No la quieres? Quítala en Ajustes, en **Marca y plantillas**.
 - ¿Me llevas en **ChatGPT o Claude**? Conéctame una vez y lo nuevo que aprenda te llega solo. Antes de emitir, enviar o borrar, te pido permiso, que yo soy muy educado.
+- En los albaranes, pulsa **Ver el albarán** y mira cómo queda antes de imprimirlo. ¿No quieres papel? **Guardar** es ahora el botón principal: imprimes solo si te apetece.
 
 ## 2026-12-28
 

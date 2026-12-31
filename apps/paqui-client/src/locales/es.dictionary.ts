@@ -3573,6 +3573,7 @@ export const translations: Partial<TranslationsDictionary> = {
   'delivery-notes.editor.notes': 'Notas',
   'delivery-notes.actions.print': 'Imprimir',
   'delivery-notes.toast.print-error': 'No se pudo imprimir el albarán.',
+  'delivery-notes.editor.view': 'Ver el albarán',
   'delivery-notes.editor.print': 'Imprimir',
   'delivery-notes.editor.save-and-print': 'Guardar e imprimir',
   'delivery-notes.editor.line.product.placeholder': 'Escribe o elige un producto',

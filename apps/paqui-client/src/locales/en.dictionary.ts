@@ -3571,6 +3571,7 @@ export const translations = {
   'delivery-notes.editor.notes': 'Notes',
   'delivery-notes.actions.print': 'Print',
   'delivery-notes.toast.print-error': 'The delivery note could not be printed.',
+  'delivery-notes.editor.view': 'View delivery note',
   'delivery-notes.editor.print': 'Print',
   'delivery-notes.editor.save-and-print': 'Save and print',
   'delivery-notes.editor.line.product.placeholder': 'Type or pick a product',

@@ -11,7 +11,8 @@ import { useI18n } from '@/modules/i18n/i18n.provider';
 import { FormField } from '@/modules/invoicing/components/catalog-page';
 import { getProductsQueryKey } from '@/modules/invoicing/components/product-form';
 import { ProductSelector } from '@/modules/invoicing/components/product-selector';
-import { createProduct, fetchProducts } from '@/modules/invoicing/invoicing.services';
+import { createProduct, fetchFiscalProfile, fetchInvoiceBranding, fetchProducts } from '@/modules/invoicing/invoicing.services';
+import { fetchOrganization } from '@/modules/organizations/organizations.services';
 import { useConfirmModal } from '@/modules/shared/confirm';
 import { useI18nApiErrors } from '@/modules/shared/http/composables/i18n-api-errors';
 import { queryClient } from '@/modules/shared/query/query-client';
@@ -22,11 +23,13 @@ import { DecimalField } from '@/modules/ui/components/decimal-field';
 import { EditorBar } from '@/modules/ui/components/editor-bar';
 import { EDITOR_FIELDS_CLASS, EDITOR_STACKED_ONLY_CLASS, EditorFoldedSection, EditorPage, EditorSection, EditorSummaryRow, EditorSummaryTotal } from '@/modules/ui/components/editor-layout';
 import { AddLineButton, LINE_FIELD_CLASS, LineCell, LinesHeader } from '@/modules/ui/components/editor-lines';
+import { PaperDialog } from '@/modules/ui/components/paper-dialog';
 import { SimpleSelect } from '@/modules/ui/components/simple-select';
 import { createToast } from '@/modules/ui/components/sonner';
 import { TextArea } from '@/modules/ui/components/textarea';
 import { TextField } from '@/modules/ui/components/textfield';
 import { getOrganizationRouteChildHref, getOrganizationRouteHref } from '@/modules/ui/navigation/organization-navigation';
+import { DeliveryNotePreview } from '../components/delivery-note-preview';
 import { createDeliveryNote, deleteDeliveryNote, fetchDeliveryNote, getDeliveryNoteReadingQueryKey, getDeliveryNotesQueryKey, openDeliveryNotePdf, readDeliveryNote, updateDeliveryNote } from '../delivery-notes.services';
 
 // A line of the editor: what is saved, plus how the reading matched it (shown until the user picks the product)
@@ -57,6 +60,7 @@ export function DeliveryNoteEditorPage() {
   const [date, setDate] = createSignal(today());
   const [notes, setNotes] = createSignal('');
   const [isNotesOpen, setIsNotesOpen] = createSignal(false);
+  const [isPaperOpen, setIsPaperOpen] = createSignal(false);
   const [documentId, setDocumentId] = createSignal<string | null>(null);
   const [items, setItems] = createSignal<EditorLine[]>([emptyLine()]);
 
@@ -67,6 +71,9 @@ export function DeliveryNoteEditorPage() {
 
   const contactsQuery = useQuery(() => ({ queryKey: getContactsQueryKey({ organizationId: params.organizationId }), queryFn: () => fetchContacts({ organizationId: params.organizationId }) }));
   const productsQuery = useQuery(() => ({ queryKey: getProductsQueryKey({ organizationId: params.organizationId }), queryFn: () => fetchProducts({ organizationId: params.organizationId }) }));
+  const profileQuery = useQuery(() => ({ queryKey: ['invoicing', params.organizationId, 'profile'], queryFn: () => fetchFiscalProfile({ organizationId: params.organizationId }) }));
+  const brandingQuery = useQuery(() => ({ queryKey: ['invoicing', params.organizationId, 'branding'], queryFn: () => fetchInvoiceBranding({ organizationId: params.organizationId }) }));
+  const organizationQuery = useQuery(() => ({ queryKey: ['organizations', params.organizationId], queryFn: () => fetchOrganization({ organizationId: params.organizationId }) }));
   const deliveryNoteQuery = useQuery(() => ({
     queryKey: [...getDeliveryNotesQueryKey({ organizationId: params.organizationId }), params.deliveryNoteId],
     queryFn: () => fetchDeliveryNote({ organizationId: params.organizationId, deliveryNoteId: params.deliveryNoteId! }),
@@ -92,6 +99,8 @@ export function DeliveryNoteEditorPage() {
   const products = createMemo(() => (productsQuery.data?.products ?? []).filter(product => product.contactId === null || customerIds().has(product.contactId)));
   const productsById = createMemo(() => new Map(products().map(product => [product.id, product])));
   const deliveryNote = () => deliveryNoteQuery.data?.deliveryNote;
+  // The customer it was saved with can be archived since: it keeps its name
+  const selectedCustomer = () => customers().find(({ id }) => id === customerId()) ?? (deliveryNote() && deliveryNote()!.customerId === customerId() ? { name: deliveryNote()!.customerName } : null);
   const isInvoiced = () => deliveryNote()?.status === 'invoiced';
   const reading = () => readingQuery.data?.reading;
 
@@ -256,9 +265,13 @@ export function DeliveryNoteEditorPage() {
     return read && read.customer.contactId === null && customerId() === '' && read.customer.name !== null && read.customer.name.trim() !== '' ? read.customer.name.trim() : null;
   };
 
+  // Printing is only for who wants it: it saves first, as the number is given then
+  const isPrinting = () => saveMutation.isPending && saveMutation.variables?.printTarget !== null;
+  const isSaving = () => saveMutation.isPending && !isPrinting();
   const saveLabel = () => (queue().length > 0 ? t('delivery-notes.editor.save-and-next') : t('delivery-notes.editor.save'));
   const printLabel = () => (isInvoiced() ? t('delivery-notes.editor.print') : t('delivery-notes.editor.save-and-print'));
   const filledLinesCount = () => items().filter(item => item.description.trim() !== '').length;
+  const editorTitle = () => (isEditing() && number() !== null ? t('delivery-notes.editor.edit-title', { number: number()! }) : t('delivery-notes.editor.new-title'));
   const formatDate = (value: string) => (value === '' ? '—' : new Date(`${value}T00:00:00`).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' }));
 
   return (
@@ -269,9 +282,10 @@ export function DeliveryNoteEditorPage() {
           backHref={listHref()}
           backLabel={t('delivery-notes.editor.back')}
           class={cn(((isEditing() && !isInvoiced()) || queue().length > 0) && '@[760px]:-mr-4!')}
-          title={isEditing() && number() !== null ? t('delivery-notes.editor.edit-title', { number: number()! }) : t('delivery-notes.editor.new-title')}
+          title={editorTitle()}
           meta={queue().length > 0 && <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t('delivery-notes.editor.queue', { count: queue().length })}</span>}
           secondaryActions={[
+            { label: t('delivery-notes.editor.view'), icon: 'i-tabler-eye', isMobileOnly: true, onSelect: () => setIsPaperOpen(true) },
             ...(isEditing() && !isInvoiced()
               ? [{
                   label: t('delivery-notes.editor.delete.confirm'),
@@ -286,21 +300,21 @@ export function DeliveryNoteEditorPage() {
                 }]
               : []),
             ...(queue().length > 0 ? [{ label: t('delivery-notes.editor.skip'), icon: 'i-tabler-player-skip-forward', onSelect: goToNext }] : []),
-            // A phone has room for one button: saving without printing goes in the menu there
-            ...(!isInvoiced() ? [{ label: saveLabel(), icon: 'i-tabler-device-floppy', disabled: !canSave(), isLoading: saveMutation.isPending && saveMutation.variables?.printTarget === null, onSelect: () => save({ print: false }), isMobileOnly: true }] : []),
+            // A phone has room for one button, the one that saves: printing goes in the menu there
+            ...(!isInvoiced() ? [{ label: printLabel(), icon: 'i-tabler-printer', disabled: !canSave(), isLoading: isPrinting(), onSelect: () => save({ print: true }), isMobileOnly: true }] : []),
           ]}
           actions={(
             // With the summary under the form, its buttons are far: the bar has them too
             <div class={cn('flex items-center gap-2', EDITOR_STACKED_ONLY_CLASS)}>
-              <Show when={!isInvoiced()}>
-                <Button variant="outline" class="hidden md:inline-flex" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget === null} onClick={() => save({ print: false })}>
-                  {saveLabel()}
-                </Button>
-              </Show>
-              <Button class="gap-1.5" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget !== null} onClick={() => save({ print: true })}>
+              <Button variant={isInvoiced() ? 'default' : 'outline'} class={cn('gap-1.5', !isInvoiced() && 'hidden md:inline-flex')} disabled={!canSave()} isLoading={isPrinting()} onClick={() => save({ print: true })}>
                 <div class="i-tabler-printer size-4" />
                 {printLabel()}
               </Button>
+              <Show when={!isInvoiced()}>
+                <Button disabled={!canSave()} isLoading={isSaving()} onClick={() => save({ print: false })}>
+                  {saveLabel()}
+                </Button>
+              </Show>
             </div>
           )}
         />
@@ -364,7 +378,7 @@ export function DeliveryNoteEditorPage() {
           <div>
             <EditorSummaryTotal label={t('delivery-notes.editor.products')} value={String(filledLinesCount())} />
             <div class="mt-4 flex flex-col gap-1.5">
-              <EditorSummaryRow label={t('delivery-notes.editor.customer')} value={customers().find(({ id }) => id === customerId())?.name ?? '—'} />
+              <EditorSummaryRow label={t('delivery-notes.editor.customer')} value={selectedCustomer()?.name ?? '—'} />
               <EditorSummaryRow label={t('delivery-notes.editor.date')} value={formatDate(date())} />
             </div>
           </div>
@@ -375,15 +389,19 @@ export function DeliveryNoteEditorPage() {
       )}
       actions={(
         <>
-          <Button class="gap-1.5" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget !== null} onClick={() => save({ print: true })}>
-            <div class="i-tabler-printer size-4" />
-            {printLabel()}
-          </Button>
           <Show when={!isInvoiced()}>
-            <Button variant="outline" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget === null} onClick={() => save({ print: false })}>
+            <Button disabled={!canSave()} isLoading={isSaving()} onClick={() => save({ print: false })}>
               {saveLabel()}
             </Button>
           </Show>
+          <Button variant={isInvoiced() ? 'default' : 'outline'} class="gap-1.5" disabled={!canSave()} isLoading={isPrinting()} onClick={() => save({ print: true })}>
+            <div class="i-tabler-printer size-4" />
+            {printLabel()}
+          </Button>
+          <Button type="button" variant="ghost" class="gap-1.5" onClick={() => setIsPaperOpen(true)}>
+            <div class="i-tabler-eye size-4" />
+            {t('delivery-notes.editor.view')}
+          </Button>
         </>
       )}
     >
@@ -507,6 +525,29 @@ export function DeliveryNoteEditorPage() {
       </fieldset>
 
       {leaveGuard.elements}
+
+      <PaperDialog
+        open={isPaperOpen()}
+        onOpenChange={setIsPaperOpen}
+        title={editorTitle()}
+        actions={(
+          <Button type="button" variant="ghost" size="sm" class="gap-1.5" disabled={!canSave()} isLoading={isPrinting()} onClick={() => save({ print: true })}>
+            <div class="i-tabler-printer size-4" />
+            {printLabel()}
+          </Button>
+        )}
+      >
+        <DeliveryNotePreview
+          number={number() ?? deliveryNote()?.number ?? null}
+          date={date()}
+          notes={notes()}
+          items={items()}
+          customer={selectedCustomer()}
+          profile={profileQuery.data?.profile}
+          organizationName={organizationQuery.data?.organization.name}
+          branding={brandingQuery.data?.branding}
+        />
+      </PaperDialog>
     </EditorPage>
   );
 }
