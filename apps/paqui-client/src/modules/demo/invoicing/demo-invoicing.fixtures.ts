@@ -35,6 +35,7 @@ export const demoBranding = {
   accentColor: '#0f766e',
   footerText: 'Acme SL · B00000000 · Calle de Ejemplo 28, 28013 Madrid',
   paymentDetails: 'IBAN ES00 0000 0000 0000 0000 0000 (datos de ejemplo)',
+  showPaymentMethod: true,
 };
 
 export const demoTaxRates = [

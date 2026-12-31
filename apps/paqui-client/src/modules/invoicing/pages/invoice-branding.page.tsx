@@ -2,11 +2,12 @@
 import type { InvoiceBrandingInput } from '../invoicing.types';
 import { useParams } from '@solidjs/router';
 import { createMutation, useQuery } from '@tanstack/solid-query';
-import { createEffect, createSignal } from 'solid-js';
+import { createEffect, createSignal, Show } from 'solid-js';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { queryClient } from '@/modules/shared/query/query-client';
 import { Button } from '@/modules/ui/components/button';
 import { SettingsSection, SettingsSections } from '@/modules/ui/components/settings-section';
+import { SimpleCheckbox } from '@/modules/ui/components/simple-checkbox';
 import { createToast } from '@/modules/ui/components/sonner';
 import { TextArea } from '@/modules/ui/components/textarea';
 import { TextField } from '@/modules/ui/components/textfield';
@@ -22,6 +23,8 @@ export function InvoiceBrandingPage() {
       setValue({ accentColor: query.data.branding.accentColor, footerText: query.data.branding.footerText, paymentDetails: query.data.branding.paymentDetails });
     }
   });
+  // What the user just chose, else what is saved, on by default
+  const showsPaymentMethod = () => value().showPaymentMethod ?? query.data?.branding?.showPaymentMethod ?? true;
   const mutation = createMutation(() => ({ mutationFn: () => saveInvoiceBranding({ organizationId: params.organizationId, branding: value() }), onSuccess: async () => {
     await queryClient.invalidateQueries({ queryKey: ['invoicing', params.organizationId, 'branding'] }); createToast({ type: 'success', message: t('invoicing.branding.toast.saved') });
   }, onError: () => createToast({ type: 'error', message: t('invoicing.branding.toast.error') }) }));
@@ -49,6 +52,13 @@ export function InvoiceBrandingPage() {
             </FormField>
           </SettingsSection>
           <SettingsSection title={t('invoicing.branding.section.content')} description={t('invoicing.branding.section.content.description')}>
+            <div class="space-y-1">
+              {/* Once loaded: a checkbox that mounts ticked and is unticked right away keeps its tick painted */}
+              <Show when={!query.isLoading} fallback={<div class="h-5" />}>
+                <SimpleCheckbox checked={showsPaymentMethod()} onChange={showPaymentMethod => setValue(v => ({ ...v, showPaymentMethod }))} label={t('invoicing.branding.show-payment-method')} />
+              </Show>
+              <p class="text-sm text-muted-foreground">{t('invoicing.branding.show-payment-method.description')}</p>
+            </div>
             <FormField label={t('invoicing.branding.payment-details')}><TextArea placeholder={t('invoicing.branding.payment-details.placeholder')} value={value().paymentDetails ?? ''} onInput={e => setValue(v => ({ ...v, paymentDetails: e.currentTarget.value || null }))} /></FormField>
             <FormField label={t('invoicing.branding.footer')}><TextArea placeholder={t('invoicing.branding.footer.placeholder')} value={value().footerText ?? ''} onInput={e => setValue(v => ({ ...v, footerText: e.currentTarget.value || null }))} /></FormField>
           </SettingsSection>

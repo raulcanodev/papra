@@ -859,6 +859,7 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
           number={invoiceNumber() ?? t('invoicing.status.draft')}
           issueDate={issueDate()}
           dueDate={!isProforma() && paymentRows().length === 0 && hasDueDate() ? dueDate() : null}
+          paymentMethod={paymentMethod()}
           paymentRows={isProforma() ? [] : paymentRows()}
           isProforma={isProforma()}
           currency={currency()}

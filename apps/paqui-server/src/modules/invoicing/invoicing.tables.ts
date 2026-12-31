@@ -92,6 +92,8 @@ export const invoicingBrandingTable = pgTable('invoicing_branding', {
   accentColor: text('accent_color').notNull().default('#111827'),
   footerText: text('footer_text'),
   paymentDetails: text('payment_details'),
+  // Whether the invoice says how it is paid (transfer, promissory note...)
+  showPaymentMethod: boolean('show_payment_method').notNull().default(true),
 });
 
 export const invoicesTable = pgTable('invoices', {

@@ -1,6 +1,7 @@
 import PDFDocument from 'pdfkit';
 import { describe, expect, test, vi } from 'vitest';
-import { getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
+import { toBrandingSnapshot } from './invoicing.models';
+import { getPaymentMethodLine, getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
 
 describe('invoice PDF', () => {
   test.each(['minimal', 'classic'])('renders all Spanish labels in %s even when the fiscal profile is English', async (templateId) => {
@@ -165,5 +166,52 @@ describe('invoice PDF', () => {
     });
 
     expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(1);
+  });
+
+  test('the payment method is named in the language of the invoice, or as the user typed it', () => {
+    expect(getPaymentMethodLine({ paymentMethod: 'promissory_note', locale: 'es-ES' })).toBe('Forma de pago: Pagaré');
+    expect(getPaymentMethodLine({ paymentMethod: 'transfer', locale: 'en-GB' })).toBe('Payment method: Bank transfer');
+    expect(getPaymentMethodLine({ paymentMethod: 'Confirming', locale: 'es' })).toBe('Forma de pago: Confirming');
+    // Not a known way, even if every object has it
+    expect(getPaymentMethodLine({ paymentMethod: 'toString', locale: 'es' })).toBe('Forma de pago: toString');
+
+    for (const paymentMethod of [null, undefined, '', 'other']) {
+      expect(getPaymentMethodLine({ paymentMethod, locale: 'es' })).toBe(null);
+    }
+  });
+
+  test.each([
+    { name: 'the design was never touched', brandingSnapshot: toBrandingSnapshot({ branding: null }), isPrinted: true },
+    { name: 'the design shows it', brandingSnapshot: JSON.stringify({ paymentDetails: 'IBAN ES00', showPaymentMethod: true }), isPrinted: true },
+    { name: 'the design hides it', brandingSnapshot: JSON.stringify({ paymentDetails: 'IBAN ES00', showPaymentMethod: false }), isPrinted: false },
+    { name: 'it was issued before the choice existed', brandingSnapshot: JSON.stringify({ paymentDetails: 'IBAN ES00' }), isPrinted: false },
+    { name: 'it was issued before the choice existed, without a design', brandingSnapshot: null, isPrinted: false },
+  ])('the payment method is printed or not when $name', async ({ brandingSnapshot, isPrinted }) => {
+    const text = vi.spyOn(PDFDocument.prototype, 'text');
+    try {
+      await renderInvoicePdf({
+        number: 'INV-0001',
+        issueDate: new Date('2026-12-31T00:00:00.000Z'),
+        dueDate: null,
+        paymentMethod: 'promissory_note',
+        currency: 'EUR',
+        subtotalMinor: 10_000,
+        taxMinor: 2_100,
+        totalMinor: 12_100,
+        withholdingRateBps: 0,
+        withholdingMinor: 0,
+        notes: null,
+        terms: null,
+        templateId: 'minimal',
+        locale: 'es',
+        sellerSnapshot: null,
+        customerSnapshot: null,
+        brandingSnapshot,
+        items: [{ description: 'Tomate', quantityMillis: 1_000, unitPriceMinor: 10_000, taxRateBps: 2_100, discountRateBps: 0 }],
+      });
+      expect(text.mock.calls.some(([value]) => String(value).includes('Forma de pago: Pagaré'))).toBe(isPrinted);
+    } finally {
+      text.mockRestore();
+    }
   });
 });

@@ -76,8 +76,9 @@ export type InvoicingTaxRate = CatalogEntity & { name: string; rateBps: number; 
 export type TaxRateInput = Omit<InvoicingTaxRate, keyof CatalogEntity>;
 export type InvoiceSeries = CatalogEntity & { name: string; prefix: string; nextNumber: number; padding: number; isDefault: boolean };
 export type InvoiceSeriesInput = Omit<InvoiceSeries, keyof CatalogEntity>;
-export type InvoiceBranding = { organizationId: string; accentColor: string; footerText: string | null; paymentDetails: string | null; createdAt: Date; updatedAt: Date };
-export type InvoiceBrandingInput = Omit<InvoiceBranding, 'organizationId' | 'createdAt' | 'updatedAt'>;
+export type InvoiceBranding = { organizationId: string; accentColor: string; footerText: string | null; paymentDetails: string | null; showPaymentMethod: boolean; createdAt: Date; updatedAt: Date };
+// Without showPaymentMethod the server keeps it as it was
+export type InvoiceBrandingInput = Omit<InvoiceBranding, 'organizationId' | 'showPaymentMethod' | 'createdAt' | 'updatedAt'> & Partial<Pick<InvoiceBranding, 'showPaymentMethod'>>;
 
 export type InvoiceItemInput = {
   productId?: string | null;

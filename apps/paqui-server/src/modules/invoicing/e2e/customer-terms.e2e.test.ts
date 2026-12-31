@@ -102,4 +102,15 @@ describe('invoices under the payment terms of their customer e2e', () => {
       expect((await send({ path: '/invoicing/invoices', body: draft(customer.id, { paymentMethod }) })).status).toBe(400);
     }
   });
+
+  test('the design of the invoices says whether they print the payment method, on until it is turned off', async () => {
+    const { send } = await setupApp();
+    const save = async (branding: Record<string, unknown>) => (await send<{ branding: { showPaymentMethod: boolean } }>({ path: '/invoicing/branding', method: 'PUT', body: { accentColor: '#111827', ...branding } })).body.branding.showPaymentMethod;
+
+    expect(await save({})).toBe(true);
+    expect(await save({ showPaymentMethod: false })).toBe(false);
+    // Whoever does not know the choice does not turn it on again
+    expect(await save({ footerText: 'Gracias' })).toBe(false);
+    expect(await save({ showPaymentMethod: true })).toBe(true);
+  });
 });

@@ -11,7 +11,7 @@ type OnboardingStatus = {
 
 type OrganizationSummary = { id: string; name: string };
 type InvoiceSeries = { id: string; name: string; prefix: string; nextNumber: number; padding: number; isDefault: boolean };
-type Branding = { accentColor: string; footerText?: string | null; paymentDetails?: string | null } | null;
+type Branding = { accentColor: string; footerText?: string | null; paymentDetails?: string | null; showPaymentMethod?: boolean } | null;
 
 // What an invoice needs to be right, in the order it is worth asking about
 const REQUIRED_PROFILE_FIELDS = ['legalName', 'taxId', 'addressLine1', 'postalCode', 'city', 'legalForm'] as const;
@@ -92,6 +92,7 @@ export const setupTools = [
           accentColor: branding?.accentColor ?? null,
           footerText: branding?.footerText ?? null,
           paymentDetails: branding?.paymentDetails ?? null,
+          showPaymentMethod: branding?.showPaymentMethod ?? true,
           advice: 'paymentDetails is where the IBAN goes: without it customers do not know where to pay.',
           tool: 'update_invoice_branding',
         },

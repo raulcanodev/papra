@@ -1,3 +1,4 @@
+import type { PAYMENT_METHODS } from '../due-dates/due-dates.constants';
 import type { InvoiceTemplateId } from './invoicing.constants';
 import type { InvoiceDraftInput } from './invoicing.models';
 import { Buffer } from 'node:buffer';
@@ -19,7 +20,7 @@ type PartySnapshot = {
   locale?: string;
 };
 
-type BrandingSnapshot = { accentColor?: string; footerText?: string | null; paymentDetails?: string | null };
+type BrandingSnapshot = { accentColor?: string; footerText?: string | null; paymentDetails?: string | null; showPaymentMethod?: boolean };
 
 export type PdfInvoice = {
   instalments?: InvoiceDraftInput['instalments'];
@@ -27,6 +28,8 @@ export type PdfInvoice = {
   number: string | null;
   issueDate: Date;
   dueDate: Date | null;
+  /** A code of PAYMENT_METHODS or the words of the user, printed if the design says so */
+  paymentMethod?: string | null;
   currency: string;
   subtotalMinor: number;
   taxMinor: number;
@@ -70,6 +73,29 @@ export function getInvoiceLabels(locale: string) {
   return locale.toLowerCase().startsWith('es')
     ? { title: 'FACTURA', invoice: 'Factura', draft: 'BORRADOR', issued: 'Emisión', due: 'Vencimiento', from: 'EMISOR', billTo: 'CLIENTE', description: 'DESCRIPCIÓN', quantity: 'CANT.', price: 'PRECIO', taxHeader: 'IVA', discount: 'Descuento', tax: 'IVA', surcharge: 'Rec. equivalencia', withholding: 'Retención IRPF', amountDue: 'Total a pagar', notes: 'NOTAS', terms: 'CONDICIONES', representative: 'Comercial', payment: 'PAGO Y CONTACTO' }
     : { title: 'INVOICE', invoice: 'Invoice', draft: 'DRAFT', issued: 'Issued', due: 'Due', from: 'FROM', billTo: 'BILL TO', description: 'DESCRIPTION', quantity: 'QTY', price: 'PRICE', taxHeader: 'TAX', discount: 'Discount', tax: 'Tax', surcharge: 'Equivalence surcharge', withholding: 'IRPF withholding', amountDue: 'Amount due', notes: 'NOTES', terms: 'TERMS', representative: 'Sales representative', payment: 'PAYMENT & CONTACT' };
+}
+
+// "other" says nothing to the customer, so it is not printed
+const PAYMENT_METHOD_LABELS: Record<Exclude<typeof PAYMENT_METHODS[number], 'other'>, { es: string; en: string }> = {
+  transfer: { es: 'Transferencia', en: 'Bank transfer' },
+  direct_debit: { es: 'Domiciliación / giro', en: 'Direct debit' },
+  promissory_note: { es: 'Pagaré', en: 'Promissory note' },
+  card: { es: 'Tarjeta', en: 'Card' },
+  cash: { es: 'Efectivo', en: 'Cash' },
+};
+
+// How the invoice is paid, in its language: the name of a known way, or what the user typed
+export function getPaymentMethodLine({ paymentMethod, locale }: { paymentMethod: string | null | undefined; locale: string }) {
+  if (paymentMethod === null || paymentMethod === undefined || paymentMethod === '' || paymentMethod === 'other') {
+    return null;
+  }
+
+  const language = locale.toLowerCase().startsWith('es') ? 'es' : 'en';
+  const label = Object.hasOwn(PAYMENT_METHOD_LABELS, paymentMethod)
+    ? PAYMENT_METHOD_LABELS[paymentMethod as keyof typeof PAYMENT_METHOD_LABELS][language]
+    : paymentMethod;
+
+  return `${language === 'es' ? 'Forma de pago' : 'Payment method'}: ${label}`;
 }
 
 export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
@@ -317,17 +343,21 @@ function drawNotes({ doc, invoice, branding, representative, y, muted, locale }:
     doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).notes, PAGE.margin, y);
     doc.font('Helvetica').fontSize(9).fillColor('#374151').text(invoice.notes, PAGE.margin, y + 15, { width: 255 });
   }
-  if (invoice.terms !== null && invoice.terms !== '') {
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).terms, PAGE.margin, y + 65);
-    doc.font('Helvetica').fontSize(8).fillColor(muted).text(invoice.terms, PAGE.margin, y + 80, { width: PAGE.width - PAGE.margin * 2 });
-  }
   const representativeDetails = representative.name !== null && representative.name !== undefined && representative.name !== ''
     ? `${getInvoiceLabels(locale).representative}: ${representative.name}${representative.email !== null && representative.email !== undefined && representative.email !== '' ? ` · ${representative.email}` : ''}`
     : null;
-  const details = [branding.paymentDetails, representativeDetails].filter((value): value is string => value !== null && value !== undefined && value !== '').join('\n');
+  const paymentMethodLine = branding.showPaymentMethod === true ? getPaymentMethodLine({ paymentMethod: invoice.paymentMethod, locale }) : null;
+  const details = [paymentMethodLine, branding.paymentDetails, representativeDetails].filter((value): value is string => value !== null && value !== undefined && value !== '').join('\n');
+  let termsY = y + 65;
   if (details !== '') {
     doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).payment, 325, y);
     doc.font('Helvetica').fontSize(8).fillColor(muted).text(details, 325, y + 15, { width: 214 });
+    // The terms take the whole width: below the payment details when these are long
+    termsY = Math.max(termsY, doc.y + 12);
+  }
+  if (invoice.terms !== null && invoice.terms !== '') {
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(getInvoiceLabels(locale).terms, PAGE.margin, termsY);
+    doc.font('Helvetica').fontSize(8).fillColor(muted).text(invoice.terms, PAGE.margin, termsY + 15, { width: PAGE.width - PAGE.margin * 2 });
   }
 }
 

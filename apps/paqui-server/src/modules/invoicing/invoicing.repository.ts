@@ -14,7 +14,7 @@ import { createDueDatesRepository } from '../due-dates/due-dates.repository';
 import { purchaseInvoicesTable } from '../purchases/purchases.tables';
 import { getIsoDateRange } from '../shared/date';
 import { createFiscalProfileRequiredError, createInvoiceDeliveryNotesUnavailableError, createInvoiceDocumentAlreadyRegisteredError, createInvoiceNotEditableError, createInvoiceNotFoundError, createInvoiceNotImportedError, createInvoiceNotIssuableError, createInvoiceNotProformaError, createInvoiceNumberTakenError, createInvoicePaymentScheduleInvalidError, createProformaAlreadyConvertedError } from './invoicing.errors';
-import { calculateInvoiceTotals, formatInvoiceNumber } from './invoicing.models';
+import { calculateInvoiceTotals, formatInvoiceNumber, toBrandingSnapshot } from './invoicing.models';
 import { invoiceEventsTable, invoiceItemsTable, invoiceSeriesTable, invoicesTable, invoicingBrandingTable, invoicingProductsTable, invoicingProfilesTable, invoicingTaxRatesTable } from './invoicing.tables';
 
 export function createInvoicingRepository({ db }: { db: Database }) {
@@ -474,7 +474,7 @@ async function reserveInvoiceNumber({ db, organizationId, invoiceId, userId, loc
       sellerSnapshot: JSON.stringify({ ...profile, locale: locale ?? profile.locale }),
       customerSnapshot: JSON.stringify(invoice.customer),
       salesRepresentativeSnapshot: salesRepresentative ? JSON.stringify(salesRepresentative) : null,
-      brandingSnapshot: branding ? JSON.stringify(branding) : null,
+      brandingSnapshot: toBrandingSnapshot({ branding }),
       updatedAt: new Date(),
     }).where(and(eq(invoicesTable.id, invoiceId), eq(invoicesTable.organizationId, organizationId), eq(invoicesTable.status, 'draft'))).returning({ id: invoicesTable.id });
     if (!reserved) {

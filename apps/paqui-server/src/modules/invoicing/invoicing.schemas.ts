@@ -72,6 +72,8 @@ export const invoiceBrandingSchema = z.object({
   accentColor: z.string().trim().regex(/^#[0-9a-f]{6}$/i),
   footerText: z.string().trim().max(500).optional().nullable(),
   paymentDetails: z.string().trim().max(2_000).optional().nullable(),
+  // Left out, it stays as it was
+  showPaymentMethod: z.boolean().optional(),
 });
 
 export const invoiceItemSchema = z.object({

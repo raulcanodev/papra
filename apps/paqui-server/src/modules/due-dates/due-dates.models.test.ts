@@ -50,6 +50,7 @@ describe('due dates models', () => {
     test('with several payment days the next one is taken, a day the month does not have is its last one', () => {
       expect(dueDates('2026-10-01', { paymentTermsDays: 30, paymentDays: [10, 25] })).to.eql(['2026-11-10']);
       expect(dueDates('2026-10-12', { paymentTermsDays: 30, paymentDays: [10, 25] })).to.eql(['2026-11-25']);
+      expect(dueDates('2026-10-05', { paymentTermsDays: 30, laterPaymentTermsDays: [60], paymentDays: [10, 20] })).to.eql(['2026-11-10', '2026-12-10']);
       expect(dueDates('2028-01-20', { paymentTermsDays: 30, paymentDays: [30, 31] })).to.eql(['2028-02-29']);
     });
 

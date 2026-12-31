@@ -1,7 +1,9 @@
 import type { InvoicePaymentRow } from '../invoice-payments.models';
 import type { FiscalProfile, InvoiceBranding, InvoiceItemInput } from '../invoicing.types';
 import type { Contact } from '@/modules/contacts/contacts.types';
+import type { PaymentMethod } from '@/modules/due-dates/due-dates.types';
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { getPaymentMethodLabel } from '@/modules/due-dates/payment-methods';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { cn } from '@/modules/shared/style/cn';
 import { formatDecimal } from '@/modules/ui/components/decimal-field';
@@ -105,6 +107,8 @@ export function InvoicePreview(props: {
   number: string;
   issueDate: string;
   dueDate: string | null;
+  /** How it is paid, shown if the design of the invoices says so */
+  paymentMethod?: PaymentMethod | null;
   currency: string;
   items: InvoiceItemInput[];
   withholdingRateBps: number;
@@ -133,6 +137,11 @@ export function InvoicePreview(props: {
       return t(props.paymentRows?.length && withholding() === 0 ? 'invoicing.preview.total' : 'invoicing.preview.amount-due');
     }
     return withholding() > 0 ? t('invoicing.proformas.preview.net-total') : t('invoicing.preview.total');
+  };
+  // Like the PDF: "other" says nothing to the customer
+  const paymentMethodLabel = () => {
+    const method = props.paymentMethod;
+    return method && method !== 'other' && (props.branding?.showPaymentMethod ?? true) ? getPaymentMethodLabel({ method, t }) : null;
   };
   const accent = () => props.branding?.accentColor ?? '#18181b';
   const visibleItems = () => props.items.filter(item => item.description.trim() || item.unitPriceMinor > 0);
@@ -310,6 +319,9 @@ export function InvoicePreview(props: {
         </Show>
 
         <div class="mt-auto space-y-1 pt-10 text-[10px]">
+          <Show when={paymentMethodLabel()}>
+            {method => <div class="[overflow-wrap:anywhere]">{t('invoicing.preview.payment-method', { method: method() })}</div>}
+          </Show>
           <Show when={props.branding?.paymentDetails}>
             {details => <div class="whitespace-pre-line">{details()}</div>}
           </Show>

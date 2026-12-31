@@ -129,7 +129,19 @@ export async function renderDemoInvoicePdf({ invoice, seller, branding, watermar
   }
   y += 16;
   doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(107, 114, 128);
-  for (const block of [invoice.notes, invoice.terms, branding.paymentDetails]) {
+  // Same as the server: the name of a known way to pay or the words of the user, and nothing for "other"
+  const methodNames: Record<string, [string, string]> = {
+    transfer: ['Transferencia', 'Bank transfer'],
+    direct_debit: ['Domiciliación / giro', 'Direct debit'],
+    promissory_note: ['Pagaré', 'Promissory note'],
+    card: ['Tarjeta', 'Card'],
+    cash: ['Efectivo', 'Cash'],
+  };
+  const inSpanish = String(locale).startsWith('es');
+  const paymentMethod = invoice.paymentMethod && invoice.paymentMethod !== 'other' && branding.showPaymentMethod !== false
+    ? `${inSpanish ? 'Forma de pago' : 'Payment method'}: ${methodNames[invoice.paymentMethod]?.[inSpanish ? 0 : 1] ?? invoice.paymentMethod}`
+    : null;
+  for (const block of [invoice.notes, invoice.terms, paymentMethod, branding.paymentDetails]) {
     if (block) {
       const lines = doc.splitTextToSize(String(block), right - left);
       doc.text(lines, left, y);

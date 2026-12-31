@@ -65,7 +65,7 @@ describe('setup tools', () => {
   test('changing part of a series or of the design keeps the rest', async () => {
     const { run, calls } = setup({
       [`GET ${ORG}/invoicing/series`]: { series: [{ id: 'ser_1', organizationId: 'org_1', name: 'General', prefix: 'INV-', nextNumber: 1, padding: 4, isDefault: true }] },
-      [`GET ${ORG}/invoicing/branding`]: { branding: { accentColor: '#112233', footerText: 'Registro', paymentDetails: null } },
+      [`GET ${ORG}/invoicing/branding`]: { branding: { accentColor: '#112233', footerText: 'Registro', paymentDetails: null, showPaymentMethod: false } },
     });
 
     await run('update_invoice_series', { seriesId: 'ser_1', prefix: 'F2026-', nextNumber: 42 });
@@ -73,7 +73,7 @@ describe('setup tools', () => {
     expect(calls.at(-1)?.body).not.toHaveProperty('organizationId');
 
     await run('update_invoice_branding', { paymentDetails: 'IBAN ES00' });
-    expect(calls.at(-1)?.body).toEqual({ accentColor: '#112233', footerText: 'Registro', paymentDetails: 'IBAN ES00' });
+    expect(calls.at(-1)?.body).toEqual({ accentColor: '#112233', footerText: 'Registro', paymentDetails: 'IBAN ES00', showPaymentMethod: false });
   });
 });
 

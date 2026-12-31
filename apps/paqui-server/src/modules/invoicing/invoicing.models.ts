@@ -64,3 +64,11 @@ export function getInvoicePayableMinor({ totalMinor, withholdingMinor }: { total
 export function formatInvoiceNumber({ prefix, nextNumber, padding }: { prefix: string; nextNumber: number; padding: number }) {
   return `${prefix}${String(nextNumber).padStart(padding, '0')}`;
 }
+
+/**
+ * The design an invoice is issued with, kept with it. It always says whether to print the payment method, also when the
+ * organization never touched its design: the invoices issued before that choice existed do not have it and stay as they were.
+ */
+export function toBrandingSnapshot({ branding }: { branding: { showPaymentMethod: boolean } | null }) {
+  return JSON.stringify(branding ?? { showPaymentMethod: true });
+}

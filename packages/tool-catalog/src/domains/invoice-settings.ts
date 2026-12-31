@@ -17,7 +17,7 @@ const seriesFields = {
 const SERIES_KEYS = Object.keys(seriesFields) as Array<keyof typeof seriesFields>;
 
 type StoredSeries = { id: string } & { [K in keyof typeof seriesFields]: z.infer<(typeof seriesFields)[K]> };
-type StoredBranding = { accentColor: string; footerText: string | null; paymentDetails: string | null };
+type StoredBranding = { accentColor: string; footerText: string | null; paymentDetails: string | null; showPaymentMethod?: boolean };
 
 export const invoiceSettingsTools = [
   defineOrganizationTool({
@@ -62,7 +62,7 @@ export const invoiceSettingsTools = [
   defineOrganizationTool({
     name: 'get_invoice_branding',
     title: 'Get invoice design',
-    description: 'Get how the invoices look: accent color, text at the foot and payment details (IBAN). branding is null when it was never set.',
+    description: 'Get how the invoices look: accent color, text at the foot, payment details (IBAN) and whether they print the payment method. branding is null when it was never set.',
     risk: 'read',
     permission: API_KEY_PERMISSIONS.INVOICES.READ,
     run: (_input, { api, organizationId }) => api.request('GET', organizationPath(organizationId, '/invoicing/branding')),
@@ -77,6 +77,7 @@ export const invoiceSettingsTools = [
       accentColor: z.string().trim().regex(/^#[0-9a-f]{6}$/i, 'Use a hex color, e.g. #1d4ed8').optional().describe('Brand color in hexadecimal, e.g. #1d4ed8'),
       footerText: optionalText().describe('Small print at the foot, e.g. the company registration data'),
       paymentDetails: optionalText(2_000).describe('How to pay, printed on every invoice: bank, IBAN, account holder, Bizum... Copy the IBAN exactly as the user gives it'),
+      showPaymentMethod: z.boolean().optional().describe('Whether each invoice prints its payment method (transfer, promissory note...). On by default'),
     },
     run: async (changes, { api, organizationId }) => {
       const path = organizationPath(organizationId, '/invoicing/branding');
@@ -86,6 +87,7 @@ export const invoiceSettingsTools = [
         accentColor: branding?.accentColor ?? DEFAULT_ACCENT_COLOR,
         footerText: branding?.footerText ?? null,
         paymentDetails: branding?.paymentDetails ?? null,
+        showPaymentMethod: branding?.showPaymentMethod ?? true,
         ...withoutUndefined(changes),
       });
     },

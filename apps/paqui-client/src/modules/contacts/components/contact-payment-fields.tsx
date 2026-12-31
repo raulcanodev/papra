@@ -2,11 +2,12 @@ import type { Setter } from 'solid-js';
 import type { ContactInput } from '../contacts.types';
 import { createSignal, Show } from 'solid-js';
 import { PaymentMethodField } from '@/modules/due-dates/components/payment-method-field';
-import { getTermsDays, parsePaymentDays, parseTermsDays } from '@/modules/due-dates/due-dates.models';
+import { getTermsDays, parseTermsDays } from '@/modules/due-dates/due-dates.models';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { FormField } from '@/modules/invoicing/components/catalog-page';
 import { SimpleSelect } from '@/modules/ui/components/simple-select';
 import { TextField } from '@/modules/ui/components/textfield';
+import { PaymentDaysField } from './payment-days-field';
 
 const TERMS_PRESETS = ['0', '15', '30', '60', '30/60', '30/60/90'];
 const CUSTOM_TERMS = 'custom';
@@ -72,10 +73,7 @@ export function ContactPaymentFields(props: { value: ContactInput; onChange: Set
       <Show when={props.value.isCustomer}>
         <PaymentMethodField value={props.value.paymentMethod ?? null} onChange={paymentMethod => props.onChange(current => ({ ...current, paymentMethod }))} />
         <div class="sm:col-span-2">
-          <FormField label={t('contacts.form.payment-days')}>
-            <NumbersField value={props.value.paymentDays ?? []} separator=", " parse={parsePaymentDays} onChange={paymentDays => props.onChange(current => ({ ...current, paymentDays }))} placeholder={t('contacts.form.payment-days.placeholder')} />
-          </FormField>
-          <p class="mt-1 text-xs text-muted-foreground">{t('contacts.form.payment-days.description')}</p>
+          <PaymentDaysField value={props.value.paymentDays ?? []} onChange={paymentDays => props.onChange(current => ({ ...current, paymentDays }))} />
         </div>
       </Show>
     </>

@@ -4,7 +4,8 @@
 
 - He ordenado las **facturas, compras y albaranes**: cada cosa en su sitio y el total siempre a la vista. Pulsa **Ver la factura** y te la enseño en grande, como la verá tu cliente.
 - Cada cliente con sus manías: apunta en su ficha si paga a **30, 30/60 o 30/60/90**, por pagaré, transferencia o **lo que escribas**, y yo te relleno los vencimientos.
-- ¿Tu cliente solo paga los 15? Ponle sus **días de pago** y busco el siguiente, sin adelantarme al plazo. Y nunca en fin de semana, que hasta yo descanso.
+- ¿Tu cliente solo paga el 15, o el 10 y el 20? Ponle sus **días de pago** y busco el siguiente, sin adelantarme al plazo. Y nunca en fin de semana, que hasta yo descanso.
+- Tus facturas ya dicen la **forma de pago**, para que nadie se haga el despistado. ¿No la quieres? Quítala en Ajustes, en **Marca y plantillas**.
 
 ## 2026-12-28
 

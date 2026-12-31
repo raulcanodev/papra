@@ -2,7 +2,7 @@ import type { Database } from '../app/database/database.types';
 import type { InvoiceDraftInput } from './invoicing.models';
 import { createContactsRepository } from '../contacts/contacts.repository';
 import { createFiscalProfileRequiredError } from './invoicing.errors';
-import { calculateInvoiceTotals, formatInvoiceNumber } from './invoicing.models';
+import { calculateInvoiceTotals, formatInvoiceNumber, toBrandingSnapshot } from './invoicing.models';
 import { renderInvoicePdf } from './invoicing.pdf';
 import { createInvoicingRepository } from './invoicing.repository';
 
@@ -41,6 +41,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft, local
     number: issuingSeries ? formatInvoiceNumber({ ...issuingSeries, nextNumber: draft.requestedNumber ?? issuingSeries.nextNumber }) : null,
     issueDate: draft.issueDate,
     dueDate: draft.dueDate,
+    paymentMethod: draft.paymentMethod,
     currency: draft.currency,
     ...totals,
     equivalenceSurcharge,
@@ -52,7 +53,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft, local
     sellerSnapshot: profile ? JSON.stringify(profile) : null,
     customerSnapshot: JSON.stringify(customer),
     salesRepresentativeSnapshot: salesRepresentative ? JSON.stringify(salesRepresentative) : null,
-    brandingSnapshot: branding ? JSON.stringify(branding) : null,
+    brandingSnapshot: toBrandingSnapshot({ branding }),
     items: draft.items,
     instalments: draft.isProforma === true ? undefined : draft.instalments,
   });
@@ -84,6 +85,6 @@ export async function renderProformaPdf({ db, organizationId, invoice, locale }:
     sellerSnapshot: JSON.stringify(profile),
     customerSnapshot: JSON.stringify(invoice.customer),
     salesRepresentativeSnapshot: salesRepresentative?.contact ? JSON.stringify(salesRepresentative.contact) : null,
-    brandingSnapshot: branding ? JSON.stringify(branding) : null,
+    brandingSnapshot: toBrandingSnapshot({ branding }),
   });
 }
