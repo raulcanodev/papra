@@ -116,6 +116,9 @@ test('actions are found by what they do', async (t) => {
     'crear albarán': 'create_delivery_note',
     'borrar un gasto': 'delete_purchase_invoice',
     'descargar factura': 'get_invoice_download_link',
+    'imprimir albarán': 'get_delivery_note_download_link',
+    'imprime la factura': 'get_invoice_download_link',
+    'print delivery note': 'get_delivery_note_download_link',
   })) {
     const names = await findNames(query);
     assert.ok(names.slice(0, 2).includes(expected), `${query}: ${names.join(', ')}`);

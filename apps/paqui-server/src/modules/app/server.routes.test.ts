@@ -78,6 +78,7 @@ describe('server routes', () => {
       'ALL /mcp',
 
       // The PDF link an agent gives to the user: authorized by its signed token, which expires
+      'GET /api/delivery-note-downloads/:token',
       'GET /api/invoice-downloads/:token',
 
       // Stripe stuff

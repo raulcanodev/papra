@@ -1,19 +1,20 @@
-import type { RouteDefinitionContext } from '../app/server.types';
+import type { Context, RouteDefinitionContext } from '../app/server.types';
 import { z } from 'zod';
 import { requireAuthentication } from '../app/auth/auth.middleware';
 import { getUser } from '../app/auth/auth.models';
-import { createContactsRepository } from '../contacts/contacts.repository';
-import { createInvoicingRepository } from '../invoicing/invoicing.repository';
+import { getServerBaseUrl } from '../config/config.models';
 import { organizationIdSchema } from '../organizations/organization.schemas.legacy';
 import { createOrganizationsRepository } from '../organizations/organizations.repository';
 import { ensureUserIsInOrganization } from '../organizations/organizations.usecases';
+import { createDownloadToken, readDownloadToken } from '../shared/download-links/download-links.models';
 import { legacyValidateJsonBody, legacyValidateParams, legacyValidateQuery } from '../shared/validation/validation.legacy';
-import { createDeliveryNoteNotFoundError } from './delivery-notes.errors';
-import { renderDeliveryNotePdf } from './delivery-notes.pdf';
+import { createDeliveryNoteDownloadLinkInvalidError, createDeliveryNoteNotFoundError } from './delivery-notes.errors';
 import { readDeliveryNote } from './delivery-notes.reading';
 import { createDeliveryNotesRepository } from './delivery-notes.repository';
 import { deliveryNoteDraftSchema, deliveryNoteIdSchema, deliveryNoteListQuerySchema, deliveryNoteReadingBodySchema, deliveryNotesInvoiceBodySchema } from './delivery-notes.schemas';
-import { invoiceDeliveryNotes } from './delivery-notes.usecases';
+import { invoiceDeliveryNotes, renderDeliveryNote } from './delivery-notes.usecases';
+
+const DELIVERY_NOTE_DOWNLOAD_PATH = '/api/delivery-note-downloads';
 
 const organizationParamsSchema = z.object({ organizationId: organizationIdSchema });
 const deliveryNoteParamsSchema = z.object({ organizationId: organizationIdSchema, deliveryNoteId: deliveryNoteIdSchema });
@@ -26,6 +27,7 @@ export function registerDeliveryNotesRoutes(context: RouteDefinitionContext) {
   setupInvoiceDeliveryNotesRoute(context);
   setupGetDeliveryNoteRoute(context);
   setupDeliveryNotePdfRoute(context);
+  setupDeliveryNoteDownloadLinkRoutes(context);
   setupCreateDeliveryNoteRoute(context);
   setupUpdateDeliveryNoteRoute(context);
   setupDeleteDeliveryNoteRoute(context);
@@ -87,36 +89,55 @@ function setupDeliveryNotePdfRoute({ app, db }: RouteDefinitionContext) {
 
       await authorizeMember({ db, userId, organizationId });
 
+      return respondWithPdf({ context, ...await renderDeliveryNote({ db, organizationId, deliveryNoteId }) });
+    },
+  );
+}
+
+// A link anyone can open for a few minutes: agents cannot hand over a file, they hand over where to open it and print it
+function setupDeliveryNoteDownloadLinkRoutes({ app, db, config }: RouteDefinitionContext) {
+  app.post(
+    '/api/organizations/:organizationId/delivery-notes/:deliveryNoteId/download-link',
+    requireAuthentication({ apiKeyPermissions: ['invoices:read'] }),
+    legacyValidateParams(deliveryNoteParamsSchema),
+    async (context) => {
+      const { userId } = getUser({ context });
+      const { organizationId, deliveryNoteId } = context.req.valid('param');
+
+      await authorizeMember({ db, userId, organizationId });
+
       const { deliveryNote } = await createDeliveryNotesRepository({ db }).getDeliveryNote({ organizationId, deliveryNoteId });
 
       if (!deliveryNote) {
         throw createDeliveryNoteNotFoundError();
       }
 
-      const invoicingRepository = createInvoicingRepository({ db });
-      const [{ profile }, { branding }, { organization }, { contact: customer }] = await Promise.all([
-        invoicingRepository.getFiscalProfile({ organizationId }),
-        invoicingRepository.getBranding({ organizationId }),
-        createOrganizationsRepository({ db }).getOrganizationById({ organizationId }),
-        createContactsRepository({ db }).getContact({ organizationId, contactId: deliveryNote.customerId }),
-      ]);
+      const { token, expiresAt } = createDownloadToken({ purpose: 'delivery-note-download', organizationId, resourceId: deliveryNoteId, secret: config.auth.secret });
+      const { serverBaseUrl } = getServerBaseUrl({ config });
 
-      const pdf = await renderDeliveryNotePdf({
-        deliveryNote,
-        // Who it is from: the fiscal profile, else just the workspace name
-        seller: profile ? { ...profile, name: profile.legalName } : { name: organization?.name ?? '' },
-        customer: customer ?? { name: deliveryNote.customerName },
-        accentColor: branding?.accentColor ?? null,
-        locale: profile?.locale ?? 'es-ES',
-      });
-
-      return context.body(new Uint8Array(pdf), 200, {
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': `inline; filename="albaran-${(deliveryNote.number ?? deliveryNote.id).replace(/[^\w.-]+/g, '-')}.pdf"`,
-        'Cache-Control': 'private, no-store',
-      });
+      return context.json({ url: `${serverBaseUrl}${DELIVERY_NOTE_DOWNLOAD_PATH}/${token}`, expiresAt });
     },
   );
+
+  app.get(`${DELIVERY_NOTE_DOWNLOAD_PATH}/:token`, async (context) => {
+    const link = readDownloadToken({ token: context.req.param('token'), purpose: 'delivery-note-download', secret: config.auth.secret });
+
+    if (link === null) {
+      throw createDeliveryNoteDownloadLinkInvalidError();
+    }
+
+    return respondWithPdf({ context, ...await renderDeliveryNote({ db, organizationId: link.organizationId, deliveryNoteId: link.resourceId }) });
+  });
+}
+
+// Shown in the browser, one click away from printing it
+function respondWithPdf({ context, pdf, filename }: { context: Context; pdf: Uint8Array; filename: string }) {
+  return context.body(new Uint8Array(pdf), 200, {
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${filename}"`,
+    'Cache-Control': 'private, no-store',
+    'Referrer-Policy': 'no-referrer',
+  });
 }
 
 function setupCreateDeliveryNoteRoute({ app, db }: RouteDefinitionContext) {

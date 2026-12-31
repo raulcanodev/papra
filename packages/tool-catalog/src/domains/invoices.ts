@@ -135,8 +135,8 @@ export const invoiceTools = [
   }),
   defineOrganizationTool({
     name: 'get_invoice_download_link',
-    title: 'Get invoice PDF link',
-    description: 'Get a link to download the PDF of an issued invoice or a proforma. It works for 15 minutes without signing in, for whoever has it: give it to the user, not to anyone else. To send the invoice to the customer use send_invoice_email.',
+    title: 'Get invoice PDF link to print',
+    description: 'Get a link to download the PDF of an issued invoice or a proforma, to print it or keep it. It works for 15 minutes without signing in, for whoever has it: give it to the user, not to anyone else. Nothing here reaches a printer: tell the user to open it and print it from there. To send the invoice to the customer use send_invoice_email.',
     risk: 'read',
     permission: API_KEY_PERMISSIONS.INVOICES.READ,
     input: invoiceIdInput,

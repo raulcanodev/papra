@@ -49,6 +49,15 @@ export const deliveryNoteTools = [
     run: ({ deliveryNoteId }, { api, organizationId }) => api.request('GET', notePath(organizationId, deliveryNoteId)),
   }),
   defineOrganizationTool({
+    name: 'get_delivery_note_download_link',
+    title: 'Get delivery note PDF link to print',
+    description: 'Get a link to the PDF of a delivery note (albarán), to print it or keep it: no prices, and the boxes for the carrier and the customer to sign. It works for 15 minutes without signing in, for whoever has it: give it to the user, not to anyone else. Nothing here reaches a printer: tell the user to open the link and print it from there.',
+    risk: 'read',
+    permission: API_KEY_PERMISSIONS.INVOICES.READ,
+    input: noteIdInput,
+    run: ({ deliveryNoteId }, { api, organizationId }) => api.request('POST', `${notePath(organizationId, deliveryNoteId)}/download-link`),
+  }),
+  defineOrganizationTool({
     name: 'create_delivery_note',
     title: 'Create delivery note',
     description: 'Record a delivery to a customer (albarán). It carries no prices: they come from the catalog or the customer price list when it is invoiced.',

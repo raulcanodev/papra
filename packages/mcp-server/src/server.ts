@@ -17,7 +17,7 @@ const INSTRUCTIONS = [
   `Before ${RUN_TOOLS.send} and ${RUN_TOOLS.delete}, show the user exactly what will happen and wait for their approval. Never guess an id.`,
   `The names with underscores below (list_invoices, get_setup_status...) are actions: look them up in ${FIND_TOOL}, several at once if you need them.`,
   SETUP_GUIDE,
-  'For questions about money in a period ("how much last month?") use get_business_summary; to find a given invoice use list_invoices with dates, customer or text, and get_invoice_download_link for its PDF.',
+  'For questions about money in a period ("how much last month?") use get_business_summary; to find a given invoice use list_invoices with dates, customer or text, and get_invoice_download_link for its PDF. To print a delivery note, get_delivery_note_download_link.',
   'Actions return money in minor units (cents) unless they say otherwise: show it as euros. Answer in the language of the user.',
   'Use list_organizations first when it is not clear which business it is about.',
   'Use search_workspace to turn names the user mentions (a customer, a supplier, an invoice number) into IDs.',

@@ -66,7 +66,7 @@ Because both go through the REST API, every rule (membership, validation, number
 | `delete_tax_rate` | delete | `products:delete` | Archive a tax rate so it is no longer offered. |
 | `list_invoices` | read | `invoices:read` | List issued-by-us invoices (facturas emitidas), newest first, with the customer name. |
 | `get_invoice` | read | `invoices:read` | Get one invoice with its lines, customer, totals inputs and status. |
-| `get_invoice_download_link` | read | `invoices:read` | Get a link to download the PDF of an issued invoice or a proforma. |
+| `get_invoice_download_link` | read | `invoices:read` | Get a link to download the PDF of an issued invoice or a proforma, to print it or keep it. |
 | `list_invoice_series` | read | `invoices:read` | List the numbering series (e.g. |
 | `create_invoice_draft` | write | `invoices:create` | Create a DRAFT invoice, or a quote (proforma) with isProforma. |
 | `convert_proforma` | write | `invoices:create` | Turn an accepted proforma into a DRAFT invoice with the same lines. |
@@ -83,6 +83,7 @@ Because both go through the REST API, every rule (membership, validation, number
 | `update_invoice_branding` | write | `invoices:update` | Change how the invoices look and what they say about payment. |
 | `list_delivery_notes` | read | `invoices:read` | List what was delivered to customers (albaranes). |
 | `get_delivery_note` | read | `invoices:read` | Get one delivery note (albarán) with its lines and customer. |
+| `get_delivery_note_download_link` | read | `invoices:read` | Get a link to the PDF of a delivery note (albarán), to print it or keep it: no prices, and the boxes for the carrier and the customer to sign. |
 | `create_delivery_note` | write | `invoices:create` | Record a delivery to a customer (albarán). |
 | `update_delivery_note` | write | `invoices:update` | Change a delivery note that is not invoiced yet. |
 | `delete_delivery_note` | delete | `invoices:delete` | Delete a delivery note that is not on an invoice. |

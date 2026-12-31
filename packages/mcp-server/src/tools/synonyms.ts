@@ -36,7 +36,7 @@ const SYNONYMS: [string[], string[]][] = [
   [['enviar', 'envia', 'mandar', 'manda', 'email', 'correo'], ['send', 'email']],
   [['emitir', 'emite'], ['issue']],
   [['invitar', 'invita'], ['invite']],
-  [['descargar', 'pdf'], ['download']],
+  [['descargar', 'pdf', 'print', 'imprimir', 'imprime', 'imprimelo', 'imprimirlo'], ['download']],
   [['buscar', 'busca', 'find'], ['search', 'list']],
   [['paid', 'pagado', 'pagada', 'cobrado', 'cobrada'], ['paid', 'statu']],
   [['raise', 'increase', 'subir', 'bajar'], ['adjust']],

@@ -18,9 +18,9 @@ import { formatSenderAddress } from '../emails/emails.models';
 import { organizationIdSchema } from '../organizations/organization.schemas.legacy';
 import { createOrganizationsRepository } from '../organizations/organizations.repository';
 import { ensureUserIsInOrganization } from '../organizations/organizations.usecases';
+import { createDownloadToken, readDownloadToken } from '../shared/download-links/download-links.models';
 import { collectStreamToFile } from '../shared/streams/stream.convertion';
 import { legacyValidateJsonBody, legacyValidateParams, legacyValidateQuery } from '../shared/validation/validation.legacy';
-import { createInvoiceDownloadToken, INVOICE_DOWNLOAD_PATH, readInvoiceDownloadToken } from './invoice-download-links.models';
 import { createInvoiceDownloadLinkInvalidError, createInvoiceEmailRequiredError, createInvoiceNotFoundError, createInvoiceNotIssuableError } from './invoicing.errors';
 import { getInvoicePayableMinor } from './invoicing.models';
 import { getInvoiceLabels, getProformaLabels, renderInvoicePdf } from './invoicing.pdf';
@@ -28,6 +28,8 @@ import { renderInvoicePreviewPdf, renderProformaPdf } from './invoicing.preview'
 import { createInvoicingRepository } from './invoicing.repository';
 import { fiscalProfileSchema, importedInvoiceSchema, invoiceBrandingSchema, invoiceDraftSchema, invoiceListQuerySchema, invoiceSeriesSchema, productBodySchema, productListQuerySchema, taxRateSchema } from './invoicing.schemas';
 import { createVerifactuRepository } from './verifactu.repository';
+
+const INVOICE_DOWNLOAD_PATH = '/api/invoice-downloads';
 
 const resourceParams = z.object({
   organizationId: organizationIdSchema,
@@ -249,17 +251,17 @@ function setupInvoiceRoutes(routeContext: RouteDefinitionContext) {
     if (invoice.status === 'draft') {
       throw createInvoiceNotIssuableError();
     }
-    const { token, expiresAt } = createInvoiceDownloadToken({ organizationId, invoiceId, secret: config.auth.secret });
+    const { token, expiresAt } = createDownloadToken({ purpose: 'invoice-download', organizationId, resourceId: invoiceId, secret: config.auth.secret });
     const { serverBaseUrl } = getServerBaseUrl({ config });
     return context.json({ url: `${serverBaseUrl}${INVOICE_DOWNLOAD_PATH}/${token}`, expiresAt });
   });
 
   app.get(`${INVOICE_DOWNLOAD_PATH}/:token`, async (context) => {
-    const link = readInvoiceDownloadToken({ token: context.req.param('token'), secret: config.auth.secret });
+    const link = readDownloadToken({ token: context.req.param('token'), purpose: 'invoice-download', secret: config.auth.secret });
     if (link === null) {
       throw createInvoiceDownloadLinkInvalidError();
     }
-    const { invoice } = await createInvoicingRepository({ db }).getInvoice(link);
+    const { invoice } = await createInvoicingRepository({ db }).getInvoice({ organizationId: link.organizationId, invoiceId: link.resourceId });
     if (!invoice || invoice.status === 'draft') {
       throw createInvoiceNotFoundError();
     }

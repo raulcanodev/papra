@@ -35,3 +35,9 @@ export const createDeliveryNoteProductNotFoundError = createErrorFactory({
   message: 'A product of the delivery note does not exist',
   statusCode: 404,
 });
+
+export const createDeliveryNoteDownloadLinkInvalidError = createErrorFactory({
+  code: 'delivery_notes.download_link_invalid',
+  message: 'This download link is not valid or has expired',
+  statusCode: 410,
+});

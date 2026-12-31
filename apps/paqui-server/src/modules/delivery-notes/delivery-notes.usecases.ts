@@ -1,9 +1,11 @@
 import type { Database } from '../app/database/database.types';
 import { createContactsRepository } from '../contacts/contacts.repository';
 import { createInvoicingRepository } from '../invoicing/invoicing.repository';
+import { createOrganizationsRepository } from '../organizations/organizations.repository';
 import { createPricingRepository } from '../pricing/pricing.repository';
 import { createDeliveryNoteInvoicedError, createDeliveryNoteNotFoundError, createDeliveryNotesMixedCustomersError } from './delivery-notes.errors';
 import { buildInvoiceFromDeliveryNotes } from './delivery-notes.models';
+import { renderDeliveryNotePdf } from './delivery-notes.pdf';
 import { createDeliveryNotesRepository } from './delivery-notes.repository';
 
 function startOfUtcDay(date: Date) {
@@ -70,4 +72,32 @@ export async function invoiceDeliveryNotes({ db, organizationId, deliveryNoteIds
   });
 
   return { invoice: invoice! };
+}
+
+/** The paper to print and hand with the goods, with the company and the customer as they are now. */
+export async function renderDeliveryNote({ db, organizationId, deliveryNoteId }: { db: Database; organizationId: string; deliveryNoteId: string }) {
+  const { deliveryNote } = await createDeliveryNotesRepository({ db }).getDeliveryNote({ organizationId, deliveryNoteId });
+
+  if (!deliveryNote) {
+    throw createDeliveryNoteNotFoundError();
+  }
+
+  const invoicingRepository = createInvoicingRepository({ db });
+  const [{ profile }, { branding }, { organization }, { contact: customer }] = await Promise.all([
+    invoicingRepository.getFiscalProfile({ organizationId }),
+    invoicingRepository.getBranding({ organizationId }),
+    createOrganizationsRepository({ db }).getOrganizationById({ organizationId }),
+    createContactsRepository({ db }).getContact({ organizationId, contactId: deliveryNote.customerId }),
+  ]);
+
+  const pdf = await renderDeliveryNotePdf({
+    deliveryNote,
+    // Who it is from: the fiscal profile, else just the workspace name
+    seller: profile ? { ...profile, name: profile.legalName } : { name: organization?.name ?? '' },
+    customer: customer ?? { name: deliveryNote.customerName },
+    accentColor: branding?.accentColor ?? null,
+    locale: profile?.locale ?? 'es-ES',
+  });
+
+  return { pdf, filename: `albaran-${(deliveryNote.number ?? deliveryNote.id).replace(/[^\w.-]+/g, '-')}.pdf` };
 }

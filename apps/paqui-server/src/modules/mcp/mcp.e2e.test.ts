@@ -190,6 +190,20 @@ describe('mcp e2e', () => {
     await client.close();
   });
 
+  test('an agent makes a delivery note and gives where to print it', async () => {
+    const { app, connect, callTool } = await setup();
+    const { token } = await connect();
+    const organizationId = (await callTool<{ organization: { id: string } }>(token, 'create_organization', { name: 'Panadería Sol' })).structuredContent.organization.id;
+    const { contact } = (await callTool<{ contact: { id: string } }>(token, 'create_contact', { organizationId, name: 'Bar Pepe', isCustomer: true })).structuredContent;
+    const { deliveryNote } = (await callTool<{ deliveryNote: { id: string; number: string } }>(token, 'create_delivery_note', { organizationId, customerId: contact.id, date: '2026-12-31', items: [{ description: 'Pan', quantity: 12.5 }] })).structuredContent;
+    expect(deliveryNote.number).to.eql('0001');
+
+    const { url } = (await callTool<{ url: string }>(token, 'get_delivery_note_download_link', { organizationId, deliveryNoteId: deliveryNote.id })).structuredContent;
+    const paper = await app.request(new URL(url).pathname);
+    expect(paper.status).to.eql(200);
+    expect(paper.headers.get('Content-Type')).to.eql('application/pdf');
+  });
+
   test('who connected when every action was a tool goes on working without connecting again', async () => {
     const { connect, connectClient } = await setup();
     const { call } = await connectClient((await connect()).token);

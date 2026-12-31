@@ -38,7 +38,7 @@ async function setupApp() {
   const createDeliveryNote = async (draft: Record<string, unknown>) => request({ path: '/delivery-notes', method: 'POST', body: { date: '2026-10-14', ...draft } });
   const listDeliveryNotes = async (query = '') => (await json<{ deliveryNotes: DeliveryNote[] }>(await request({ path: `/delivery-notes${query}` }))).deliveryNotes;
 
-  return { request, json, createContact, createProduct, createDeliveryNote, listDeliveryNotes };
+  return { app, request, json, createContact, createProduct, createDeliveryNote, listDeliveryNotes };
 }
 
 describe('delivery notes e2e', () => {
@@ -130,6 +130,27 @@ describe('delivery notes e2e', () => {
     expect(response.headers.get('Content-Type')).to.eql('application/pdf');
     expect(response.headers.get('Content-Disposition')).to.eql('inline; filename="albaran-0001.pdf"');
     expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).to.eql('%PDF-');
+  });
+
+  test('a link to print a delivery note opens without signing in, only for that one', async () => {
+    const { app, request, json, createContact, createDeliveryNote } = await setupApp();
+    const customer = await createContact({ name: 'Bar Pepe', isCustomer: true });
+    const { deliveryNote } = await json<{ deliveryNote: { id: string } }>(await createDeliveryNote({ customerId: customer.id, items: [{ description: 'Lechuga', quantityMillis: 12_000 }] }));
+    const path = `/delivery-notes/${deliveryNote.id}/download-link`;
+
+    expect((await request({ path, method: 'POST', userId: OTHER_USER_ID })).status).to.eql(403);
+
+    const { url } = await json<{ url: string }>(await request({ path, method: 'POST' }));
+    const { pathname } = new URL(url);
+    const response = await app.request(pathname);
+
+    expect(response.status).to.eql(200);
+    expect(response.headers.get('Content-Disposition')).to.eql('inline; filename="albaran-0001.pdf"');
+    expect(Buffer.from(await response.arrayBuffer()).subarray(0, 5).toString()).to.eql('%PDF-');
+
+    expect((await app.request(`${pathname}x`)).status).to.eql(410);
+    // A link of a delivery note opens nothing else
+    expect((await app.request(pathname.replace('delivery-note-downloads', 'invoice-downloads'))).status).to.eql(410);
   });
 
   test('an invoice made in the editor covers the delivery notes picked for it, taking one out makes it pending again', async () => {
