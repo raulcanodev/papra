@@ -44,6 +44,7 @@ export function createDueDatesRepository({ db }: { db: Database }) {
     saveSourceInstalments: async (args: { organizationId: string; source: InstalmentSource; contactId: string; currency: string; paymentMethod: PaymentMethod | null; instalments: InstalmentInput[]; now?: Date }) => saveSourceInstalments({ db, ...args }),
     setSourceInstalmentsStatus: async (args: { organizationId: string; source: InstalmentSource; status: InstalmentStatus; now?: Date }) => setSourceInstalmentsStatus({ db, ...args }),
     setInstalmentStatus: async (args: { organizationId: string; instalmentId: string; status: InstalmentStatus; now?: Date }) => setInstalmentStatus({ db, ...args }),
+    applyInstalmentsToSource: async (args: { organizationId: string; source: InstalmentSource; now?: Date }) => applyInstalmentsToSource({ db, ...args, now: args.now ?? new Date() }),
     syncSourceReminders: async (args: { organizationId: string; source: InstalmentSource; now?: Date }) => syncSourceReminders({ db, ...args }),
     getSettings: async (args: { organizationId: string }) => getSettings({ db, ...args }),
     saveSettings: async (args: { organizationId: string; settings: DueDateSettingsInput }) => saveSettings({ db, ...args }),

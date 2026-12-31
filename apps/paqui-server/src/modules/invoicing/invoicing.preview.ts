@@ -54,6 +54,7 @@ export async function renderInvoicePreviewPdf({ db, organizationId, draft, local
     salesRepresentativeSnapshot: salesRepresentative ? JSON.stringify(salesRepresentative) : null,
     brandingSnapshot: branding ? JSON.stringify(branding) : null,
     items: draft.items,
+    instalments: draft.isProforma === true ? undefined : draft.instalments,
   });
 
   return { pdf, number: issuingSeries ? formatInvoiceNumber({ ...issuingSeries, nextNumber: draft.requestedNumber ?? issuingSeries.nextNumber }) : null };

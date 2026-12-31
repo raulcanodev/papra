@@ -2,7 +2,6 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { boolean, index, integer, pgTable, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { contactsTable } from '../contacts/contacts.table';
 import { documentsTable } from '../documents/documents.table';
-import { PAYMENT_METHODS } from '../due-dates/due-dates.constants';
 import { organizationsTable } from '../organizations/organizations.table';
 import { ENTITY_ICON_COLORS } from '../shared/appearance/appearance.constants';
 import { createPrimaryKeyField, createTimestampColumns } from '../shared/db/columns.helpers';
@@ -135,7 +134,7 @@ export const invoicesTable = pgTable('invoices', {
   // nor sent to VERI*FACTU, and its number is the printed one, outside the series
   importedAt: timestamp('imported_at', { mode: 'date', withTimezone: true, precision: 3 }),
   // How the customer pays; the due dates themselves are in payment_instalments
-  paymentMethod: text('payment_method', { enum: PAYMENT_METHODS }),
+  paymentMethod: text('payment_method'),
   // On a proforma, the invoice made from it; deleting that draft lets it be converted again
   convertedInvoiceId: text('converted_invoice_id').references((): AnyPgColumn => invoicesTable.id, { onDelete: 'set null', onUpdate: 'cascade' }),
 }, table => [

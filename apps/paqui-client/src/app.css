@@ -170,6 +170,19 @@ textarea {
   font-size: 16px;
 }
 
+/* With a mouse there is no zoom to prevent: in an editor every field reads at the same size, dates included */
+@media (pointer: fine) {
+  .editor-page input,
+  .editor-page textarea {
+    font-size: 14px;
+  }
+}
+
+/* The calendar icon of the date fields is drawn by the browser: dark on dark without this */
+[data-kb-theme="dark"] .editor-page input[type="date"] {
+  color-scheme: dark;
+}
+
 /* iOS Safari gives date and time fields a native width they never shrink below, wider than a phone column:
    without their native look they take the width they are given, the value aligned like any other field */
 input[type="date"],

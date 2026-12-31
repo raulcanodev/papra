@@ -5,7 +5,7 @@ import { invoicesTable } from '../invoicing/invoicing.tables';
 import { organizationsTable } from '../organizations/organizations.table';
 import { purchaseInvoicesTable } from '../purchases/purchases.tables';
 import { createPrimaryKeyField, createTimestampColumns } from '../shared/db/columns.helpers';
-import { DEFAULT_REMINDER_DAYS_BEFORE, DUE_DATE_DIRECTIONS, INSTALMENT_STATUSES, PAYMENT_INSTALMENT_ID_PREFIX, PAYMENT_METHODS } from './due-dates.constants';
+import { DEFAULT_REMINDER_DAYS_BEFORE, DUE_DATE_DIRECTIONS, INSTALMENT_STATUSES, PAYMENT_INSTALMENT_ID_PREFIX } from './due-dates.constants';
 
 // One due date of an invoice: a single one for most invoices, several when it is paid in instalments (30/60/90 days...).
 // Either a received invoice (to pay) or an issued one (to collect)
@@ -21,7 +21,7 @@ export const paymentInstalmentsTable = pgTable('payment_instalments', {
   dueDate: timestamp('due_date', { mode: 'date', withTimezone: true, precision: 3 }).notNull(),
   amountMinor: integer('amount_minor').notNull(),
   currency: text('currency').notNull().default('EUR'),
-  paymentMethod: text('payment_method', { enum: PAYMENT_METHODS }),
+  paymentMethod: text('payment_method'),
   status: text('status', { enum: INSTALMENT_STATUSES }).notNull().default('pending'),
   paidAt: timestamp('paid_at', { mode: 'date', withTimezone: true, precision: 3 }),
   returnedAt: timestamp('returned_at', { mode: 'date', withTimezone: true, precision: 3 }),

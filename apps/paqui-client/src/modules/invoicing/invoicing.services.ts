@@ -173,6 +173,7 @@ export function getInvoiceDocumentUrl({ organizationId, documentId }: { organiza
 export function coerceInvoice(invoice: AsDto<Invoice>): Invoice {
   return {
     ...invoice,
+    instalments: invoice.instalments?.map(row => ({ ...row, dueDate: new Date(row.dueDate), paidAt: row.paidAt ? new Date(row.paidAt) : null })),
     issueDate: new Date(invoice.issueDate),
     dueDate: invoice.dueDate === null ? null : new Date(invoice.dueDate),
     createdAt: new Date(invoice.createdAt),

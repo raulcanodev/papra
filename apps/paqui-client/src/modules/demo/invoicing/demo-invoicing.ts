@@ -1,7 +1,9 @@
 import type { Storage } from 'unstorage';
+import type { PaymentTerms } from '../../due-dates/due-dates.models';
 import type { Invoice, InvoiceDraftInput, InvoiceTemplateId } from '../../invoicing/invoicing.types';
 import { FetchError } from 'ofetch';
 import { prefixStorage } from 'unstorage';
+import { computeCollectionInstalments } from '../../due-dates/due-dates.models';
 import { getEquivalenceSurchargeRateBps } from '../../invoicing/invoicing.models';
 import { getDemoInvoiceDeliveryNotes, setDemoInvoiceDeliveryNotes } from '../delivery-notes/demo-delivery-notes';
 import { defineHandler } from '../demo-api-mock.models';
@@ -11,6 +13,7 @@ import {
   daysAgoToDate,
   demoBranding,
   demoContactProducts,
+  demoCustomerPaymentConditions,
   demoCustomers,
   demoFiscalProfile,
   demoInvoices,
@@ -82,7 +85,7 @@ const byCreatedAt = (a: Stored, b: Stored) => String(a.createdAt).localeCompare(
 const CONTACT_ROLE_FLAGS = { customer: 'isCustomer', supplier: 'isSupplier', sales_representative: 'isSalesRepresentative' } as const;
 
 function emptyDemoContact(): Stored {
-  return { kind: 'company', icon: null, iconColor: null, email: null, phone: null, taxId: null, addressLine1: null, addressLine2: null, postalCode: null, city: null, region: null, country: null, bankAccount: null, currency: 'EUR', paymentTermsDays: 30, notes: null, isCustomer: false, isSupplier: false, isSalesRepresentative: false, archivedAt: null };
+  return { kind: 'company', icon: null, iconColor: null, email: null, phone: null, taxId: null, addressLine1: null, addressLine2: null, postalCode: null, city: null, region: null, country: null, bankAccount: null, currency: 'EUR', paymentTermsDays: 30, laterPaymentTermsDays: [], paymentDays: [], paymentMethod: null, notes: null, isCustomer: false, isSupplier: false, isSalesRepresentative: false, archivedAt: null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -142,6 +145,7 @@ export async function seedDemoInvoicing({ organizationId, now = new Date() }: { 
       country: customer.country,
       currency: 'EUR',
       paymentTermsDays: 30,
+      ...demoCustomerPaymentConditions[customer.key],
       notes: null,
     };
     customerRecords.set(customer.key, record);
@@ -349,14 +353,30 @@ async function hydrateInvoice(invoice: Stored): Promise<Stored> {
   return { ...invoice, customer, customerName: customer?.name ?? invoice.customerName, customerEmail: customer?.email ?? invoice.customerEmail, customerIcon: customer?.icon ?? null, customerIconColor: customer?.iconColor ?? null, deliveryNotes };
 }
 
-async function buildInvoiceFromDraft({ organizationId, draft, existing }: { organizationId: string; draft: InvoiceDraftInput; existing?: Stored }): Promise<Stored> {
-  const customer = await db().contacts.getItem(draft.customerId);
+// The due dates and the payment method of the customer over those of the draft, as on the server
+function applyCustomerTerms({ draft, customer }: { draft: InvoiceDraftInput; customer: Stored }): InvoiceDraftInput {
+  if (draft.useCustomerTerms !== true) {
+    return draft;
+  }
+
+  const { totalMinor, withholdingMinor } = calculateTotals({ items: draft.items, withholdingRateBps: draft.withholdingRateBps, equivalenceSurcharge: draft.equivalenceSurcharge ?? customer.equivalenceSurcharge ?? false });
+  const instalments = computeCollectionInstalments({ issueDate: new Date(draft.issueDate), payableMinor: totalMinor - withholdingMinor, terms: customer as PaymentTerms });
+  const paymentMethod = draft.paymentMethod ?? customer.paymentMethod ?? null;
+
+  return instalments.length === 0
+    ? { ...draft, paymentMethod }
+    : { ...draft, paymentMethod, dueDate: instalments[0]!.dueDate, instalments: instalments.length > 1 ? instalments : undefined };
+}
+
+async function buildInvoiceFromDraft({ organizationId, draft: requestedDraft, existing }: { organizationId: string; draft: InvoiceDraftInput; existing?: Stored }): Promise<Stored> {
+  const customer = await db().contacts.getItem(requestedDraft.customerId);
   if (!customer || customer.organizationId !== organizationId) {
     fail('Contact not found', 404);
   }
   if (!customer.isCustomer) {
     fail('The contact does not have the role required for this operation.', 400);
   }
+  const draft = applyCustomerTerms({ draft: requestedDraft, customer });
   if (draft.salesRepresentativeId) {
     const representative = await db().contacts.getItem(draft.salesRepresentativeId);
     if (!representative || representative.organizationId !== organizationId) {
@@ -397,6 +417,7 @@ async function buildInvoiceFromDraft({ organizationId, draft, existing }: { orga
     issueDate: new Date(draft.issueDate).toISOString(),
     dueDate: !isProforma && draft.dueDate ? new Date(draft.dueDate).toISOString() : null,
     paymentMethod: draft.paymentMethod ?? null,
+    instalments: isProforma ? [] : draft.instalments ?? [],
     currency: draft.currency,
     ...calculateTotals({ items, withholdingRateBps: draft.withholdingRateBps, equivalenceSurcharge: draft.equivalenceSurcharge ?? customer.equivalenceSurcharge ?? false }),
     notes: draft.notes ?? null,
@@ -656,7 +677,7 @@ export const invoicingHandlers = {
       if (proforma.convertedInvoiceId) {
         fail('This proforma already has its invoice', 409);
       }
-      const invoice = await buildInvoiceFromDraft({ organizationId, draft: { ...proforma, issueDate: new Date(), dueDate: null, isProforma: false } as unknown as InvoiceDraftInput });
+      const invoice = await buildInvoiceFromDraft({ organizationId, draft: { ...proforma, issueDate: new Date(), dueDate: null, instalments: undefined, useCustomerTerms: true, isProforma: false } as unknown as InvoiceDraftInput });
       await db().invoices.setItem(invoice.id, invoice);
       await db().invoices.setItem(proforma.id, { ...proforma, convertedInvoiceId: invoice.id });
       return { invoice: await hydrateInvoice(invoice) };

@@ -137,6 +137,17 @@ describe('invoice tools', () => {
     });
   });
 
+  test('create_invoice_draft follows the terms of the customer unless a due date is given', async () => {
+    const { api, calls } = createFakeApi();
+    const draft = { customerId: 'ctc_1', issueDate: '2026-12-29', currency: 'EUR', withholdingPercent: 0, items: [{ description: 'Consulting', quantity: 1, unitPrice: 100, taxRatePercent: 21, discountPercent: 0, discountAmount: 0 }] };
+
+    await getTool('create_invoice_draft').run(draft, { api, organizationId: 'org_1' });
+    await getTool('create_invoice_draft').run({ ...draft, dueDate: '2027-01-15' }, { api, organizationId: 'org_1' });
+    await getTool('create_invoice_draft').run({ ...draft, dueDate: null }, { api, organizationId: 'org_1' });
+
+    expect(calls.map(({ body }) => body as { dueDate: string | null; useCustomerTerms?: boolean }).map(({ dueDate, useCustomerTerms }) => [dueDate, useCustomerTerms])).toEqual([[null, true], ['2027-01-15', undefined], [null, undefined]]);
+  });
+
   test('update_invoice_draft keeps the stored lines when only a date changes', async () => {
     const { api, calls } = createFakeApi({
       'GET /api/organizations/org_1/invoicing/invoices/inv_1': {

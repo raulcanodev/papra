@@ -1,7 +1,10 @@
 import type { TranslationKeys } from '../i18n/locales.types';
-import type { DueDateBucket, InstalmentStatus, PaymentMethod } from './due-dates.types';
+import type { DueDateBucket, InstalmentStatus, KnownPaymentMethod } from './due-dates.types';
 
-export const PAYMENT_METHODS: PaymentMethod[] = ['transfer', 'direct_debit', 'promissory_note', 'card', 'cash', 'other'];
+export const PAYMENT_METHODS: KnownPaymentMethod[] = ['transfer', 'direct_debit', 'promissory_note', 'card', 'cash', 'other'];
+
+/** The same limit as the server */
+export const MAX_PAYMENT_METHOD_LENGTH = 60;
 
 export const PAYMENT_METHOD_LABEL_I18N_KEYS = {
   transfer: 'due-dates.methods.transfer',
@@ -10,7 +13,7 @@ export const PAYMENT_METHOD_LABEL_I18N_KEYS = {
   card: 'due-dates.methods.card',
   cash: 'due-dates.methods.cash',
   other: 'due-dates.methods.other',
-} as const satisfies Record<PaymentMethod, TranslationKeys>;
+} as const satisfies Record<KnownPaymentMethod, TranslationKeys>;
 
 export const INSTALMENT_STATUSES: InstalmentStatus[] = ['pending', 'paid', 'returned'];
 

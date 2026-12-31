@@ -2,7 +2,7 @@ import type { Storage } from 'unstorage';
 import type { PurchaseInvoiceDraftInput } from '../../purchases/purchases.types';
 import { FetchError } from 'ofetch';
 import { prefixStorage } from 'unstorage';
-import { addDays } from '../../due-dates/due-dates.models';
+import { addDays, getTermsDays } from '../../due-dates/due-dates.models';
 import { calculatePurchaseInvoiceTotals } from '../../purchases/purchases.models';
 import { defineHandler } from '../demo-api-mock.models';
 import { createId } from '../demo.models';
@@ -49,7 +49,7 @@ async function buildPurchaseInvoice({ organizationId, draft, existing }: { organ
   const now = new Date().toISOString();
   const { payableMinor, ...totals } = calculatePurchaseInvoiceTotals({ items: draft.items, withholdingRateBps: draft.withholdingRateBps });
   const { instalments: _instalments, ...fields } = draft;
-  const instalments = buildDemoInstalments({ draft, existing: existing?.instalments, supplierTermsDays: supplier.paymentTermsDays ?? 30, payableMinor, now });
+  const instalments = buildDemoInstalments({ draft, existing: existing?.instalments, supplierTermsDays: getTermsDays({ ...supplier, paymentTermsDays: supplier.paymentTermsDays ?? 30 }), payableMinor, now });
   const settled = instalments.length > 0 ? getDemoSettledState(instalments) : { status: existing?.status ?? 'pending', paidAt: existing?.paidAt ?? null };
 
   return {

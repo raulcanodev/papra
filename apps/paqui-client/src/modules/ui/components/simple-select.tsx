@@ -18,6 +18,8 @@ export function SimpleSelect(props: {
   'triggerClass'?: string;
   'disabled'?: boolean;
   'placeholder'?: string;
+  /** Shown closed instead of the label of the option, where there is no room for it ("21 %" for "IVA general · 21 %") */
+  'selectedLabel'?: string;
   'aria-label'?: string;
 }) {
   const options = createMemo(() => props.options.map(option => ({ ...option, value: encode(option.value) })));
@@ -44,7 +46,7 @@ export function SimpleSelect(props: {
       itemComponent={itemProps => <SelectItem item={itemProps.item}>{itemProps.item.rawValue.label}</SelectItem>}
     >
       <SelectTrigger aria-label={props['aria-label']} class={cn(props.triggerClass)}>
-        <SelectValue<SimpleSelectOption>>{state => state.selectedOption()?.label}</SelectValue>
+        <SelectValue<SimpleSelectOption>>{state => props.selectedLabel ?? state.selectedOption()?.label}</SelectValue>
       </SelectTrigger>
       <SelectContent />
     </Select>

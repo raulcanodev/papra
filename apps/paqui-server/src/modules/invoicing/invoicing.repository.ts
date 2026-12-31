@@ -9,14 +9,13 @@ import { contactsTable } from '../contacts/contacts.table';
 import { deliveryNotesTable } from '../delivery-notes/delivery-notes.tables';
 import { createDocumentNotFoundError } from '../documents/documents.errors';
 import { documentsTable } from '../documents/documents.table';
+import { computeCollectionInstalments } from '../due-dates/due-dates.models';
 import { createDueDatesRepository } from '../due-dates/due-dates.repository';
 import { purchaseInvoicesTable } from '../purchases/purchases.tables';
 import { getIsoDateRange } from '../shared/date';
-import { createFiscalProfileRequiredError, createInvoiceDeliveryNotesUnavailableError, createInvoiceDocumentAlreadyRegisteredError, createInvoiceNotEditableError, createInvoiceNotFoundError, createInvoiceNotImportedError, createInvoiceNotIssuableError, createInvoiceNotProformaError, createInvoiceNumberTakenError, createProformaAlreadyConvertedError } from './invoicing.errors';
+import { createFiscalProfileRequiredError, createInvoiceDeliveryNotesUnavailableError, createInvoiceDocumentAlreadyRegisteredError, createInvoiceNotEditableError, createInvoiceNotFoundError, createInvoiceNotImportedError, createInvoiceNotIssuableError, createInvoiceNotProformaError, createInvoiceNumberTakenError, createInvoicePaymentScheduleInvalidError, createProformaAlreadyConvertedError } from './invoicing.errors';
 import { calculateInvoiceTotals, formatInvoiceNumber } from './invoicing.models';
 import { invoiceEventsTable, invoiceItemsTable, invoiceSeriesTable, invoicesTable, invoicingBrandingTable, invoicingProductsTable, invoicingProfilesTable, invoicingTaxRatesTable } from './invoicing.tables';
-
-const DAY_MS = 24 * 60 * 60 * 1_000;
 
 export function createInvoicingRepository({ db }: { db: Database }) {
   return {
@@ -221,7 +220,8 @@ async function getInvoice({ db, organizationId, invoiceId }: { db: Database; org
     .from(deliveryNotesTable)
     .where(and(eq(deliveryNotesTable.organizationId, organizationId), eq(deliveryNotesTable.invoiceId, invoiceId)))
     .orderBy(asc(deliveryNotesTable.date));
-  return { invoice: { ...invoice, items, customer, deliveryNotes } };
+  const { instalments } = await createDueDatesRepository({ db }).listInstalments({ organizationId, source: { direction: 'receivable', invoiceId } });
+  return { invoice: { ...invoice, items, customer, deliveryNotes, instalments } };
 }
 
 // The customer and the sales representative must be contacts of the organization with the matching role
@@ -237,8 +237,25 @@ async function ensureInvoiceContacts({ db, organizationId, draft }: { db: Databa
   return { customer };
 }
 
+// The due dates and the payment method of the customer, over those of the draft. Without payment terms the draft keeps its own
+function applyCustomerTerms({ draft, customer, payableMinor }: { draft: InvoiceDraftInput; customer: typeof contactsTable.$inferSelect; payableMinor: number }): InvoiceDraftInput {
+  if (draft.useCustomerTerms !== true) {
+    return draft;
+  }
+
+  const paymentMethod = draft.paymentMethod ?? customer.paymentMethod;
+  const instalments = computeCollectionInstalments({ issueDate: draft.issueDate, payableMinor, terms: customer });
+
+  return instalments.length === 0
+    ? { ...draft, paymentMethod }
+    : { ...draft, paymentMethod, dueDate: instalments[0]!.dueDate, instalments: instalments.length > 1 ? instalments : undefined };
+}
+
 // The due dates to collect: those typed by the user, the whole amount on the due date, or none without one
 async function saveInvoiceInstalments({ db, organizationId, invoiceId, draft, payableMinor }: { db: Database; organizationId: string; invoiceId: string; draft: InvoiceDraftInput; payableMinor: number }) {
+  if (draft.instalments !== undefined && draft.instalments.length > 0 && (draft.instalments.some(row => row.amountMinor <= 0) || draft.instalments.reduce((sum, row) => sum + row.amountMinor, 0) !== payableMinor)) {
+    throw createInvoicePaymentScheduleInvalidError();
+  }
   await createDueDatesRepository({ db }).saveSourceInstalments({
     organizationId,
     source: { direction: 'receivable', invoiceId },
@@ -258,22 +275,24 @@ function getDraftInstalments({ draft, payableMinor }: { draft: InvoiceDraftInput
 
 // What a proforma leaves out of an invoice: no series, nothing to collect and no delivery notes taken from the pending ones
 function getProformaDraft(draft: InvoiceDraftInput): InvoiceDraftInput {
-  return { ...draft, requestedNumber: null, restartNumbering: false, seriesId: null, dueDate: null, instalments: undefined, deliveryNoteIds: undefined };
+  return { ...draft, requestedNumber: null, restartNumbering: false, seriesId: null, dueDate: null, instalments: undefined, deliveryNoteIds: undefined, useCustomerTerms: undefined };
 }
 
 async function createInvoice({ db, organizationId, draft: rawDraft, userId }: { db: Database; organizationId: string; draft: InvoiceDraftInput; userId: string }) {
   const isProforma = rawDraft.isProforma === true;
-  const draft = isProforma ? getProformaDraft(rawDraft) : rawDraft;
-  const { customer } = await ensureInvoiceContacts({ db, organizationId, draft });
+  const requestedDraft = isProforma ? getProformaDraft(rawDraft) : rawDraft;
+  const { customer } = await ensureInvoiceContacts({ db, organizationId, draft: requestedDraft });
   const { profile } = await getFiscalProfile({ db, organizationId });
+  const equivalenceSurcharge = requestedDraft.equivalenceSurcharge ?? customer.equivalenceSurcharge;
+  const totals = calculateInvoiceTotals({ ...requestedDraft, equivalenceSurcharge });
+  const draft = applyCustomerTerms({ draft: requestedDraft, customer, payableMinor: totals.totalMinor - totals.withholdingMinor });
   const effectiveDraft = {
     ...draft,
-    equivalenceSurcharge: draft.equivalenceSurcharge ?? customer.equivalenceSurcharge,
+    equivalenceSurcharge,
     notes: draft.notes ?? profile?.defaultNotes ?? null,
     terms: draft.terms ?? profile?.defaultTerms ?? null,
   };
-  const totals = calculateInvoiceTotals(effectiveDraft);
-  const { items: invoiceItems, instalments: _instalments, deliveryNoteIds, isProforma: _isProforma, ...invoiceDraft } = effectiveDraft;
+  const { items: invoiceItems, instalments: _instalments, useCustomerTerms: _useCustomerTerms, deliveryNoteIds, isProforma: _isProforma, ...invoiceDraft } = effectiveDraft;
   const invoiceId = await db.transaction(async (tx) => {
     const [invoice] = await tx.insert(invoicesTable).values({ organizationId, ...invoiceDraft, ...totals, status: isProforma ? 'proforma' : 'draft', paymentMethod: draft.paymentMethod ?? null, seriesId: draft.seriesId ?? null, salesRepresentativeId: draft.salesRepresentativeId ?? null }).returning();
     await tx.insert(invoiceItemsTable).values(invoiceItems.map((item, position) => ({ invoiceId: invoice!.id, ...item, position })));
@@ -348,11 +367,13 @@ async function updateInvoice({ db, organizationId, invoiceId, draft: rawDraft, u
   if (existing.status !== 'draft' && !(isProforma && existing.convertedInvoiceId === null)) {
     throw createInvoiceNotEditableError();
   }
-  const draft = isProforma ? getProformaDraft(rawDraft) : rawDraft;
-  await ensureInvoiceContacts({ db, organizationId, draft });
-  const effectiveDraft = { ...draft, equivalenceSurcharge: draft.equivalenceSurcharge ?? existing.equivalenceSurcharge };
-  const totals = calculateInvoiceTotals(effectiveDraft);
-  const { items: invoiceItems, instalments: _instalments, deliveryNoteIds, isProforma: _isProforma, ...invoiceDraft } = effectiveDraft;
+  const requestedDraft = isProforma ? getProformaDraft(rawDraft) : rawDraft;
+  const { customer } = await ensureInvoiceContacts({ db, organizationId, draft: requestedDraft });
+  const equivalenceSurcharge = requestedDraft.equivalenceSurcharge ?? existing.equivalenceSurcharge;
+  const totals = calculateInvoiceTotals({ ...requestedDraft, equivalenceSurcharge });
+  const draft = applyCustomerTerms({ draft: requestedDraft, customer, payableMinor: totals.totalMinor - totals.withholdingMinor });
+  const effectiveDraft = { ...draft, equivalenceSurcharge };
+  const { items: invoiceItems, instalments: _instalments, useCustomerTerms: _useCustomerTerms, deliveryNoteIds, isProforma: _isProforma, ...invoiceDraft } = effectiveDraft;
   await db.transaction(async (tx) => {
     if (!isProforma) {
       await saveInvoiceInstalments({ db: tx as unknown as Database, organizationId, invoiceId, draft, payableMinor: totals.totalMinor - totals.withholdingMinor });
@@ -483,6 +504,7 @@ async function finalizeInvoice({ db, organizationId, invoiceId, documentId, user
       throw createInvoiceNotIssuableError();
     }
   }
+  await createDueDatesRepository({ db }).applyInstalmentsToSource({ organizationId, source: { direction: 'receivable', invoiceId }, now });
   // Issued, the invoice is owed: its due dates get their reminders
   await createDueDatesRepository({ db }).syncSourceReminders({ organizationId, source: { direction: 'receivable', invoiceId } });
   return getInvoice({ db, organizationId, invoiceId });
@@ -539,8 +561,6 @@ async function convertProforma({ db, organizationId, invoiceId, userId, now = ne
   }
 
   const issueDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  // Only a customer with its own payment terms gets a due date, as in the invoice editor
-  const termsDays = proforma.customer?.paymentTermsDays ?? null;
 
   const convertedInvoiceId = await db.transaction(async (tx) => {
     const { invoice } = await createInvoice({
@@ -551,7 +571,9 @@ async function convertProforma({ db, organizationId, invoiceId, userId, now = ne
         customerId: proforma.customerId,
         salesRepresentativeId: proforma.salesRepresentativeId,
         issueDate,
-        dueDate: termsDays === null ? null : new Date(issueDate.getTime() + termsDays * DAY_MS),
+        // Only a customer with its own payment terms gets a due date, as in the invoice editor
+        dueDate: null,
+        useCustomerTerms: true,
         currency: proforma.currency,
         notes: proforma.notes,
         terms: proforma.terms,

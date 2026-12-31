@@ -1,5 +1,5 @@
 import type { Contact } from '../contacts/contacts.types';
-import type { PaymentMethod } from '../due-dates/due-dates.types';
+import type { InstalmentInput, PaymentMethod } from '../due-dates/due-dates.types';
 import type { IncomeTaxMethod, LegalForm, VatRegime } from '../taxes/taxes.types';
 import type { EntityIconColor } from '../ui/components/entity-icon.constants';
 
@@ -91,6 +91,7 @@ export type InvoiceItemInput = {
 };
 
 export type InvoiceDraftInput = {
+  instalments?: InstalmentInput[];
   requestedNumber?: number | null;
   restartNumbering?: boolean;
   customerId: string;
@@ -109,6 +110,8 @@ export type InvoiceDraftInput = {
   items: InvoiceItemInput[];
   /** How the customer pays; the due dates are collected in the due dates page */
   paymentMethod?: PaymentMethod | null;
+  /** The due dates and the payment method come from the payment terms of the customer, when it has them */
+  useCustomerTerms?: boolean;
   /** A new proforma instead of a draft invoice; an existing one stays what it is */
   isProforma?: boolean;
   /** The delivery notes of the customer the invoice covers; absent leaves them as they are */
@@ -118,6 +121,7 @@ export type InvoiceDraftInput = {
 export type InvoiceDeliveryNote = { id: string; number: string | null; date: Date };
 
 export type Invoice = {
+  instalments?: InstalmentInput[];
   requestedNumber?: number | null;
   restartNumbering?: boolean;
   id: string;

@@ -1,5 +1,5 @@
 import type { InstalmentInput, InstalmentStatus, PaymentMethod } from '../../due-dates/due-dates.types';
-import { addDays } from '../../due-dates/due-dates.models';
+import { buildInstalmentsFromTerms } from '../../due-dates/due-dates.models';
 import { createId } from '../demo.models';
 
 /** A due date as kept inside its demo purchase (the server has a table of its own) */
@@ -26,7 +26,7 @@ function statusDates({ status, previous, now, paidAt }: { status: InstalmentStat
 export function buildDemoInstalments({ draft, existing = [], supplierTermsDays, payableMinor, now = new Date().toISOString() }: {
   draft: { kind: string; issueDate: Date | string; dueDate?: Date | string | null; paymentMethod?: PaymentMethod | null; instalments?: InstalmentInput[] };
   existing?: DemoStoredInstalment[];
-  supplierTermsDays: number;
+  supplierTermsDays: number[];
   payableMinor: number;
   now?: string;
 }): DemoStoredInstalment[] {
@@ -36,7 +36,9 @@ export function buildDemoInstalments({ draft, existing = [], supplierTermsDays, 
 
   const inputs: InstalmentInput[] = draft.instalments && draft.instalments.length > 0
     ? draft.instalments
-    : [{ dueDate: draft.dueDate ? new Date(draft.dueDate) : addDays(new Date(draft.issueDate), supplierTermsDays), amountMinor: payableMinor }];
+    : draft.dueDate
+      ? [{ dueDate: new Date(draft.dueDate), amountMinor: payableMinor }]
+      : buildInstalmentsFromTerms({ issueDate: new Date(draft.issueDate), payableMinor, days: supplierTermsDays });
 
   return inputs.map((input, position) => {
     const previous = existing[position];

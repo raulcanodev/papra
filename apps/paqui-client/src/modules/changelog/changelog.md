@@ -1,5 +1,11 @@
 # Novedades de Paqui
 
+## 2026-12-31
+
+- He ordenado las **facturas, compras y albaranes**: cada cosa en su sitio y el total siempre a la vista. Pulsa **Ver la factura** y te la enseño en grande, como la verá tu cliente.
+- Cada cliente con sus manías: apunta en su ficha si paga a **30, 30/60 o 30/60/90**, por pagaré, transferencia o **lo que escribas**, y yo te relleno los vencimientos.
+- ¿Tu cliente solo paga los 15? Ponle sus **días de pago** y busco el siguiente, sin adelantarme al plazo. Y nunca en fin de semana, que hasta yo descanso.
+
 ## 2026-12-28
 
 - Ahora me puedes llevar a **ChatGPT o Claude**. Conéctame en Ajustes, Conexiones, y pregúntales cuánto facturaste el mes pasado. Yo les paso el chivatazo.

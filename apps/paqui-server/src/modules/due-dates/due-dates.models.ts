@@ -23,6 +23,66 @@ export function splitAmount({ totalMinor, count }: { totalMinor: number; count: 
   return Array.from({ length: count }, (_, index) => (index === count - 1 ? totalMinor - part * (count - 1) : part));
 }
 
+/** How a contact pays: the first due date, the later ones when it pays in parts (30/60/90) and its payment days */
+export type PaymentTerms = { paymentTermsDays: number | null; laterPaymentTermsDays?: number[]; paymentDays?: number[] };
+
+/** The days after the issue date of each due date, none when the contact has no terms */
+export function getTermsDays({ paymentTermsDays, laterPaymentTermsDays = [] }: PaymentTerms) {
+  return paymentTermsDays === null ? [] : [...new Set([paymentTermsDays, ...laterPaymentTermsDays])].toSorted((a, b) => a - b);
+}
+
+// One part per term, the total in equal parts. Nothing to split (an empty draft, a refund): only the first one
+function splitByTerms({ termsDays, payableMinor }: { termsDays: number[]; payableMinor: number }) {
+  const days = payableMinor < termsDays.length ? termsDays.slice(0, 1) : termsDays;
+  const amounts = splitAmount({ totalMinor: payableMinor, count: days.length });
+
+  return days.map((termDays, index) => ({ termDays, amountMinor: amounts[index]! }));
+}
+
+// The first payment day on or after a date, that date when the contact pays any day. A day the month does not have
+// (the 31st, the 30th of February) is its last one
+function getNextPaymentDay({ date, paymentDays }: { date: Date; paymentDays: number[] }) {
+  const inMonth = (offset: number) => {
+    const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset + 1, 0)).getUTCDate();
+    return paymentDays.map(day => Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + offset, Math.min(day, lastDay)));
+  };
+  const candidates = [...inMonth(0), ...inMonth(1)].filter(time => time >= date.getTime());
+
+  return candidates.length === 0 ? date : new Date(Math.min(...candidates));
+}
+
+function moveWeekendToMonday(date: Date) {
+  const weekday = date.getUTCDay();
+
+  return addDays(date, weekday === 6 ? 2 : weekday === 0 ? 1 : 0);
+}
+
+/**
+ * The due dates of an issued invoice under the terms of its customer, the amount in equal parts. Each one is never before
+ * the agreed days have passed, waits for the next payment day of the customer (two parts never share one) and is not on
+ * a weekend. Paid on the spot stays on the issue date.
+ */
+export function computeCollectionInstalments({ issueDate, payableMinor, terms }: { issueDate: Date; payableMinor: number; terms: PaymentTerms }): InstalmentDraft[] {
+  const { paymentDays = [] } = terms;
+  let earliestDate = startOfUtcDay(issueDate);
+
+  // Only payment days, without a number of days agreed: the next one
+  const termsDays = terms.paymentTermsDays === null && paymentDays.length > 0 ? [0] : getTermsDays(terms);
+
+  return splitByTerms({ termsDays, payableMinor }).map(({ termDays, amountMinor }) => {
+    const agreedDate = addDays(issueDate, termDays);
+
+    if (termDays === 0 && paymentDays.length === 0) {
+      return { dueDate: agreedDate, amountMinor };
+    }
+
+    const paymentDate = getNextPaymentDay({ date: agreedDate > earliestDate ? agreedDate : earliestDate, paymentDays });
+    earliestDate = addDays(paymentDate, 1);
+
+    return { dueDate: moveWeekendToMonday(paymentDate), amountMinor };
+  });
+}
+
 // The due dates printed on a document: an explicit date ("vencimiento 15/11") or a number of days after the issue
 // date ("a 30 días", "30/60/90"), each with its amount when printed
 export type PrintedDueDate = { date: Date | null; daysAfterIssue: number | null; amountMinor: number | null };
@@ -38,13 +98,13 @@ export function computeInstalments({
   payableMinor,
   printedDueDates = [],
   dueDate = null,
-  contactTermsDays = null,
+  contactTermsDays = [],
 }: {
   issueDate: Date;
   payableMinor: number;
   printedDueDates?: PrintedDueDate[];
   dueDate?: Date | null;
-  contactTermsDays?: number | null;
+  contactTermsDays?: number[];
 }): { instalments: InstalmentDraft[]; source: InstalmentsSource } {
   const resolved = printedDueDates
     .map(({ date, daysAfterIssue, amountMinor }) => ({
@@ -72,8 +132,8 @@ export function computeInstalments({
     return { instalments: [{ dueDate: startOfUtcDay(dueDate), amountMinor: payableMinor }], source: 'document' };
   }
 
-  if (contactTermsDays !== null) {
-    return { instalments: [{ dueDate: addDays(issueDate, contactTermsDays), amountMinor: payableMinor }], source: 'contact_terms' };
+  if (contactTermsDays.length > 0) {
+    return { instalments: splitByTerms({ termsDays: contactTermsDays, payableMinor }).map(({ termDays, amountMinor }) => ({ dueDate: addDays(issueDate, termDays), amountMinor })), source: 'contact_terms' };
   }
 
   return { instalments: [], source: 'none' };

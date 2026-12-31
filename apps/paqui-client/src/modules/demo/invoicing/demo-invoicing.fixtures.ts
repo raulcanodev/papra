@@ -1,3 +1,4 @@
+import type { PaymentMethod } from '@/modules/due-dates/due-dates.types';
 import type { EntityIconColor } from '@/modules/ui/components/entity-icon.constants';
 
 // Fictional data for the public demo. Nothing here is a real company, tax id or email.
@@ -67,6 +68,11 @@ export const demoSuppliers = [
   { key: 'banco', name: 'Banco Ejemplo SA', email: 'empresas@banco.example', phone: '+34 900 000 017', taxId: 'A00000017', addressLine1: 'Plaza del Ahorro 2', postalCode: '28014', city: 'Madrid', region: 'Madrid', country: 'ES' },
   { key: 'viajes', name: 'Viajes Ejemplo SL', email: 'reservas@viajes.example', phone: '+34 900 000 018', taxId: 'B00000018', addressLine1: 'Calle del Andén 3', postalCode: '28007', city: 'Madrid', region: 'Madrid', country: 'ES' },
 ];
+
+/** Customers that do not simply pay at 30 days */
+export const demoCustomerPaymentConditions: Record<string, { paymentTermsDays: number; laterPaymentTermsDays: number[]; paymentDays: number[]; paymentMethod: PaymentMethod } | undefined> = {
+  norte: { paymentTermsDays: 30, laterPaymentTermsDays: [60, 90], paymentDays: [15], paymentMethod: 'promissory_note' },
+};
 
 export const demoCustomers: Array<{ key: string; icon: string; iconColor: EntityIconColor; name: string; email: string | null; taxId: string; addressLine1: string; postalCode: string; city: string; region: string; country: string; isSupplier?: boolean }> = [
   { key: 'lumen', icon: '🎨', iconColor: 'purple' as const, name: 'Estudio Lumen SL', email: 'admin@lumen.example', taxId: 'B00000001', addressLine1: 'Avenida de la Muestra 12', postalCode: '08010', city: 'Barcelona', region: 'Barcelona', country: 'ES' },

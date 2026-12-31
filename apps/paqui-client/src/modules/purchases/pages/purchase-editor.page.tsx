@@ -4,12 +4,13 @@ import type { InstalmentInput, InstalmentsSource, PaymentMethod } from '@/module
 import type { TranslationKeys } from '@/modules/i18n/locales.types';
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
 import { createMutation, useQuery } from '@tanstack/solid-query';
-import { createEffect, createMemo, createSignal, For, Index, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 import { useAiAssistantPanel, useAssistantScreen } from '@/modules/ai-assistant/ai-assistant-panel.provider';
 import { createContact, fetchContacts, getContactsQueryKey, updateContact } from '@/modules/contacts/contacts.services';
-import { DocumentSidePreview } from '@/modules/documents/components/document-side-preview';
+import { DocumentPaperPanel } from '@/modules/documents/components/document-paper-panel';
 import { fetchDocument } from '@/modules/documents/documents.services';
 import { fromScheduleRows, PaymentScheduleFields, toScheduleRows } from '@/modules/due-dates/components/payment-schedule-fields';
+import { getTermsDays } from '@/modules/due-dates/due-dates.models';
 import { getDueDatesQueryKey } from '@/modules/due-dates/due-dates.services';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { FormField } from '@/modules/invoicing/components/catalog-page';
@@ -21,6 +22,7 @@ import { cn } from '@/modules/shared/style/cn';
 import { useUnsavedChangesGuard } from '@/modules/shared/unsaved-changes';
 import { Button } from '@/modules/ui/components/button';
 import { EditorBar } from '@/modules/ui/components/editor-bar';
+import { EDITOR_FIELDS_CLASS, EDITOR_STACKED_ONLY_CLASS, EditorFoldedSection, EditorPage, EditorSection, EditorSummaryRow, EditorSummaryTotal } from '@/modules/ui/components/editor-layout';
 import { SimpleCheckbox } from '@/modules/ui/components/simple-checkbox';
 import { SimpleSelect } from '@/modules/ui/components/simple-select';
 import { createToast } from '@/modules/ui/components/sonner';
@@ -29,20 +31,19 @@ import { TextField } from '@/modules/ui/components/textfield';
 import { getOrganizationRouteChildHref, getOrganizationRouteHref } from '@/modules/ui/navigation/organization-navigation';
 import { useReturnHref } from '@/modules/ui/navigation/return-to';
 import { InvoiceParties } from '../components/invoice-parties';
+import { PurchaseLineFields } from '../components/purchase-line-fields';
 import { PurchaseMetadataFields } from '../components/purchase-metadata-fields';
 import { ReadingChecks } from '../components/reading-checks';
 import { ReviewNotice } from '../components/review-notice';
 import { SupplierResolutionPanel } from '../components/supplier-resolution-panel';
 import { SupplierTariffCheck } from '../components/supplier-tariff-check';
 import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL_I18N_KEYS, PURCHASE_DOCUMENT_KIND_LABEL_I18N_KEYS, PURCHASE_DOCUMENT_KINDS } from '../purchases.constants';
-import { calculatePurchaseInvoiceTotals, emptyPurchaseInvoiceItem, getPurchaseUnitPrice, toPurchaseUnitPrice } from '../purchases.models';
+import { calculatePurchaseInvoiceTotals, emptyPurchaseInvoiceItem } from '../purchases.models';
 import { createPurchaseInvoice, createPurchaseReadings, deletePurchaseInvoice, fetchPurchaseInvoice, fetchPurchaseReadings, getPurchaseInvoicesQueryKey, getPurchaseReadingsQueryKey, updatePurchaseInvoice } from '../purchases.services';
 
 // The server takes up to 20 000 characters of screen data
 const MAX_ASSISTANT_SCREEN_CHARS = 18_000;
 
-const TAX_RATES_BPS = [0, 400, 1_000, 2_100];
-const DEDUCTIBLE_RATES_BPS = [10_000, 5_000, 0];
 const toDateInput = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : '');
 
 type SaveBlocker = 'supplier' | 'number' | 'issue_date' | 'lines' | 'due_date_before_issue_date';
@@ -280,7 +281,10 @@ export function PurchaseEditorPage() {
     return paidChoice() === true ? rows.map(row => ({ ...row, paidAt })) : rows;
   };
 
-  const supplierTermsDays = () => suppliers().find(contact => contact.id === supplierId())?.paymentTermsDays ?? null;
+  const supplierTermsDays = () => {
+    const supplier = suppliers().find(contact => contact.id === supplierId());
+    return supplier ? getTermsDays(supplier) : [];
+  };
   const money = (minor: number) => new Intl.NumberFormat(getLocale(), { style: 'currency', currency: currency() }).format(minor / 100);
   // The model reads the printed total too: a difference means a line was misread
   const totalMismatch = () => {
@@ -454,36 +458,42 @@ export function PurchaseEditorPage() {
     ...suppliers().map(contact => ({ value: contact.id, label: contact.taxId ? `${contact.name} · ${contact.taxId}` : contact.name })),
   ];
 
-  return (
-    <main class="page">
-      {leaveGuard.elements}
-      <EditorBar
-        backHref={listHref()}
-        backLabel={t('purchases.editor.back')}
-        title={isEditing() ? t('purchases.editor.edit-title') : t('purchases.editor.new-title')}
-        meta={queue().length > 0 && <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t('purchases.editor.queue', { count: queue().length })}</span>}
-        secondaryActions={isEditing()
-          ? [{
-              label: t('purchases.editor.delete.confirm'),
-              icon: 'i-tabler-trash',
-              isDestructive: true,
-              isLoading: deleteMutation.isPending,
-              onSelect: async () => {
-                if (await confirm({ title: t('purchases.editor.delete.title'), message: t('purchases.editor.delete.message'), confirmButton: { text: t('purchases.editor.delete.confirm'), variant: 'destructive' } })) {
-                  deleteMutation.mutate();
-                }
-              },
-            }]
-          : []}
-        actions={(
-          <Button isLoading={saveMutation.isPending} onClick={save}>
-            {queue().length > 0 ? t('purchases.editor.save-and-next') : t('purchases.editor.save')}
-          </Button>
-        )}
-      />
+  // Folded unless the purchase already has some of it, read on the paper or saved
+  const [isMoreOpenChoice, setIsMoreOpen] = createSignal<boolean | null>(null);
+  const isMoreOpen = () => isMoreOpenChoice() ?? (withholdingRateBps() > 0 || notes().trim() !== '');
 
-      <div class={cn('grid gap-6', documentId() && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]')}>
-        <div class="flex min-w-0 flex-col gap-6">
+  return (
+    <EditorPage
+      hasPaper={documentId() !== null}
+      bar={(
+        <EditorBar
+          backHref={listHref()}
+          backLabel={t('purchases.editor.back')}
+          class={cn(isEditing() && '@[760px]:-mr-4!')}
+          title={isEditing() ? t('purchases.editor.edit-title') : t('purchases.editor.new-title')}
+          meta={queue().length > 0 && <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t('purchases.editor.queue', { count: queue().length })}</span>}
+          secondaryActions={isEditing()
+            ? [{
+                label: t('purchases.editor.delete.confirm'),
+                icon: 'i-tabler-trash',
+                isDestructive: true,
+                isLoading: deleteMutation.isPending,
+                onSelect: async () => {
+                  if (await confirm({ title: t('purchases.editor.delete.title'), message: t('purchases.editor.delete.message'), confirmButton: { text: t('purchases.editor.delete.confirm'), variant: 'destructive' } })) {
+                    deleteMutation.mutate();
+                  }
+                },
+              }]
+            : []}
+          actions={(
+            <Button class={EDITOR_STACKED_ONLY_CLASS} isLoading={saveMutation.isPending} onClick={save}>
+              {queue().length > 0 ? t('purchases.editor.save-and-next') : t('purchases.editor.save')}
+            </Button>
+          )}
+        />
+      )}
+      notices={(
+        <>
           <Show when={isReading()}>
             <div class="flex items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
               <div class="i-tabler-loader-2 size-5 animate-spin text-muted-foreground" />
@@ -602,163 +612,139 @@ export function PurchaseEditorPage() {
               </ReviewNotice>
             </Show>
           </div>
-
-          <section class="grid gap-4 sm:grid-cols-2">
-            <FormField label={t('purchases.editor.supplier')} class="sm:col-span-2">
-              <SimpleSelect triggerClass="h-10 w-full" value={supplierId()} onChange={setSupplierId} options={supplierOptions()} />
-            </FormField>
-            <FormField label={t('purchases.editor.kind')}>
-              <SimpleSelect triggerClass="h-10 w-full" value={kind()} onChange={value => setKind(value as PurchaseDocumentKind)} options={PURCHASE_DOCUMENT_KINDS.map(value => ({ value, label: t(PURCHASE_DOCUMENT_KIND_LABEL_I18N_KEYS[value]) }))} />
-            </FormField>
-            <FormField label={t('purchases.editor.number')}><TextField value={number()} onInput={event => setNumber(event.currentTarget.value)} /></FormField>
-            <Show when={kind() === 'delivery_note'}>
-              <p class="rounded-lg bg-muted/60 p-3 text-sm text-muted-foreground sm:col-span-2">{t('purchases.editor.kind.delivery-note-hint')}</p>
-            </Show>
-            <FormField label={t('purchases.editor.category')}>
-              <SimpleSelect triggerClass="h-10 w-full" value={category()} onChange={value => setCategory(value as ExpenseCategory)} options={EXPENSE_CATEGORIES.map(value => ({ value, label: t(EXPENSE_CATEGORY_LABEL_I18N_KEYS[value]) }))} />
-            </FormField>
-            <FormField label={t('purchases.editor.issue-date')}><TextField type="date" value={issueDate()} onInput={event => setIssueDate(event.currentTarget.value)} /></FormField>
-          </section>
-
-          <section class="border-t pt-6">
-            <div class="mb-3 flex items-center justify-between">
-              <h2 class="font-medium">{t('purchases.editor.lines')}</h2>
-              <Button variant="outline" size="sm" class="gap-1.5" onClick={() => setItems(current => [...current, emptyPurchaseInvoiceItem()])}>
-                <div class="i-tabler-plus size-4" />
-                {t('purchases.editor.add-line')}
+        </>
+      )}
+      summary={(
+        <div class="flex flex-col gap-6">
+          <div>
+            <EditorSummaryTotal label={t('invoicing.preview.amount-due')} value={money(totals().payableMinor)} />
+            <div class="mt-4 flex flex-col gap-1.5">
+              <EditorSummaryRow label={t('invoicing.preview.subtotal')} value={money(totals().subtotalMinor)} />
+              <EditorSummaryRow label={t('invoicing.preview.tax')} value={money(totals().taxMinor)} />
+              <Show when={totals().withholdingMinor > 0}>
+                <EditorSummaryRow label={t('invoicing.preview.withholding', { rate: withholdingRateBps() / 100 })} value={money(-totals().withholdingMinor)} />
+              </Show>
+              <Show when={totals().deductibleTaxMinor !== totals().taxMinor}>
+                <EditorSummaryRow label={t('purchases.editor.deductible-vat')} value={money(totals().deductibleTaxMinor)} />
+              </Show>
+            </div>
+          </div>
+          <Show when={totalMismatch()}>
+            <div class="flex flex-col items-start gap-3 rounded-lg border border-orange-500/30 bg-orange-500/8 p-3 text-sm">
+              <p class="min-w-0">{t('purchases.editor.total-mismatch', { printed: money(extraction()!.printedTotal ?? 0), computed: money(totals().totalMinor) })}</p>
+              <Button size="sm" variant="outline" class="shrink-0" onClick={() => assistantPanel.ask(t('purchases.editor.total-mismatch.ask-prompt', { printed: money(extraction()!.printedTotal ?? 0), computed: money(totals().totalMinor) }))}>
+                <div class="i-tabler-sparkles mr-1.5 size-4" />
+                {t('purchases.editor.ask-paqui')}
               </Button>
             </div>
-            <Show when={suppliers().find(contact => contact.id === supplierId())}>
-              {getSupplier => (
-                <SupplierTariffCheck
-                  organizationId={params.organizationId}
-                  supplierId={getSupplier().id}
-                  supplierName={getSupplier().name}
-                  currency={currency()}
-                  items={items()}
-                  onAddNote={note => setNotes(current => (current.trim() === '' ? note : `${current.trimEnd()}\n\n${note}`))}
-                />
-              )}
-            </Show>
-            <div class="flex flex-col gap-4">
-              <Index each={items()}>
-                {(item, index) => (
-                  <div class="grid grid-cols-2 gap-3 border-b pb-4 last:border-b-0 last:pb-0 sm:grid-cols-3 2xl:grid-cols-5">
-                    <div class="col-span-full flex items-end gap-2">
-                      <FormField label={t('purchases.editor.line.description')} class="flex-1">
-                        <TextField value={item().description} onInput={event => updateItem(index, { description: event.currentTarget.value })} />
-                      </FormField>
-                      <Button variant="ghost" size="icon" class="text-red-600" aria-label={t('purchases.editor.line.remove')} disabled={items().length === 1} onClick={() => setItems(current => current.filter((_, itemIndex) => itemIndex !== index))}>
-                        <div class="i-tabler-trash size-4" />
-                      </Button>
-                    </div>
-                    <FormField label={t('purchases.editor.line.quantity')}>
-                      <TextField type="number" min="0" step="any" value={item().quantityMillis / 1_000} onInput={event => updateItem(index, { quantityMillis: Math.round(Number(event.currentTarget.value) * 1_000) })} />
-                    </FormField>
-                    <FormField label={t('purchases.editor.line.unit-price')}>
-                      <TextField type="number" min="0" step="any" value={getPurchaseUnitPrice(item())} onInput={event => updateItem(index, toPurchaseUnitPrice({ amount: Number(event.currentTarget.value) }))} />
-                    </FormField>
-                    <FormField label={t('purchases.editor.line.vat')}>
-                      <SimpleSelect triggerClass="h-10 w-full" value={String(item().taxRateBps)} onChange={value => updateItem(index, { taxRateBps: Number(value) })} options={[...new Set([...TAX_RATES_BPS, item().taxRateBps])].toSorted((a, b) => a - b).map(rateBps => ({ value: String(rateBps), label: `${rateBps / 100} %` }))} />
-                    </FormField>
-                    <FormField label={t('purchases.editor.line.discount')}>
-                      <TextField type="number" min="0" max="100" step="0.01" value={item().discountRateBps / 100} onInput={event => updateItem(index, { discountRateBps: Math.round(Number(event.currentTarget.value) * 100) })} />
-                    </FormField>
-                    <FormField label={t('purchases.editor.line.deductible')}>
-                      <SimpleSelect triggerClass="h-10 w-full" value={String(item().deductibleRateBps)} onChange={value => updateItem(index, { deductibleRateBps: Number(value) })} options={[...new Set([...DEDUCTIBLE_RATES_BPS, item().deductibleRateBps])].toSorted((a, b) => b - a).map(rateBps => ({ value: String(rateBps), label: `${rateBps / 100} %` }))} />
-                    </FormField>
-                  </div>
-                )}
-              </Index>
-            </div>
-          </section>
+          </Show>
+          <Show when={documentQuery.data?.document}>
+            {getDocument => <DocumentPaperPanel document={getDocument()} />}
+          </Show>
+        </div>
+      )}
+      actions={(
+        <Button isLoading={saveMutation.isPending} onClick={save}>
+          {queue().length > 0 ? t('purchases.editor.save-and-next') : t('purchases.editor.save')}
+        </Button>
+      )}
+    >
+      <EditorSection title={t('purchases.editor.supplier')}>
+        <SimpleSelect aria-label={t('purchases.editor.supplier')} triggerClass="h-10 w-full" value={supplierId()} onChange={setSupplierId} options={supplierOptions()} />
+      </EditorSection>
 
-          <section class="grid gap-4 border-t pt-6 sm:grid-cols-2">
+      <EditorSection title={t('purchases.editor.document')}>
+        <div class={EDITOR_FIELDS_CLASS}>
+          <FormField label={t('purchases.editor.kind')}>
+            <SimpleSelect triggerClass="h-10 w-full" value={kind()} onChange={value => setKind(value as PurchaseDocumentKind)} options={PURCHASE_DOCUMENT_KINDS.map(value => ({ value, label: t(PURCHASE_DOCUMENT_KIND_LABEL_I18N_KEYS[value]) }))} />
+          </FormField>
+          <FormField label={t('purchases.editor.number')}><TextField class="h-10" value={number()} onInput={event => setNumber(event.currentTarget.value)} /></FormField>
+          <Show when={kind() === 'delivery_note'}>
+            <p class="text-sm text-muted-foreground @[420px]:col-span-2">{t('purchases.editor.kind.delivery-note-hint')}</p>
+          </Show>
+          <FormField label={t('purchases.editor.category')}>
+            <SimpleSelect triggerClass="h-10 w-full" value={category()} onChange={value => setCategory(value as ExpenseCategory)} options={EXPENSE_CATEGORIES.map(value => ({ value, label: t(EXPENSE_CATEGORY_LABEL_I18N_KEYS[value]) }))} />
+          </FormField>
+          <FormField label={t('purchases.editor.issue-date')}><TextField class="h-10" type="date" value={issueDate()} onInput={event => setIssueDate(event.currentTarget.value)} /></FormField>
+        </div>
+      </EditorSection>
+
+      <EditorSection title={t('purchases.editor.lines')} description={t('invoicing.editor.items.description')}>
+        <Show when={suppliers().find(contact => contact.id === supplierId())}>
+          {getSupplier => (
+            <SupplierTariffCheck
+              organizationId={params.organizationId}
+              supplierId={getSupplier().id}
+              supplierName={getSupplier().name}
+              currency={currency()}
+              items={items()}
+              onAddNote={note => setNotes(current => (current.trim() === '' ? note : `${current.trimEnd()}\n\n${note}`))}
+            />
+          )}
+        </Show>
+        <PurchaseLineFields
+          items={items()}
+          currency={currency()}
+          onItemChange={updateItem}
+          onAdd={() => setItems(current => [...current, emptyPurchaseInvoiceItem()])}
+          onRemove={index => setItems(current => current.filter((_, itemIndex) => itemIndex !== index))}
+        />
+      </EditorSection>
+
+      <Show when={kind() !== 'delivery_note'}>
+        <PaymentScheduleFields
+          paymentMethod={paymentMethod()}
+          onPaymentMethodChange={setPaymentMethod}
+          rows={shownScheduleRows()}
+          onRowsChange={(rows) => {
+            setScheduleRows(rows);
+            setInstalmentsSource(undefined);
+          }}
+          issueDate={issueDate()}
+          payableMinor={totals().payableMinor}
+          currency={currency()}
+          source={instalmentsSource()}
+          contactTermsDays={supplierTermsDays()}
+          isPaid={isPaid()}
+          paidControl={(
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div class={cn(isPaid() && 'font-semibold')}>
+                <SimpleCheckbox checked={isPaid()} onChange={setPaidChoice} label={t('purchases.editor.already-paid')} />
+              </div>
+              <Show when={isPaid()}>
+                <label class="flex items-center gap-2 text-sm text-muted-foreground">
+                  {t('purchases.editor.paid-on')}
+                  <TextField
+                    type="date"
+                    class="h-9 w-40"
+                    value={paidDate() || issueDate()}
+                    onInput={(event) => {
+                      setPaidDate(event.currentTarget.value);
+                      setPaidChoice(true);
+                    }}
+                  />
+                </label>
+              </Show>
+            </div>
+          )}
+        />
+      </Show>
+
+      <EditorFoldedSection title={t('invoicing.editor.more-details')} description={t('purchases.editor.more-details.description')} isOpen={isMoreOpen()} onOpenChange={setIsMoreOpen}>
+        <div class="flex flex-col gap-5">
+          <div class={EDITOR_FIELDS_CLASS}>
             <FormField label={t('invoicing.editor.withholding')}>
               <SimpleSelect triggerClass="h-10 w-full" value={String(withholdingRateBps())} onChange={value => setWithholdingRateBps(Number(value))} options={[...new Set([...WITHHOLDING_RATES_BPS, withholdingRateBps()])].toSorted((a, b) => a - b).map(rateBps => ({ value: String(rateBps), label: rateBps === 0 ? t('invoicing.editor.withholding.none') : `${rateBps / 100} %` }))} />
             </FormField>
-            <dl class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-              <dt class="text-muted-foreground">{t('invoicing.preview.subtotal')}</dt>
-              <dd class="text-right tabular-nums">{money(totals().subtotalMinor)}</dd>
-              <dt class="text-muted-foreground">{t('invoicing.preview.tax')}</dt>
-              <dd class="text-right tabular-nums">{money(totals().taxMinor)}</dd>
-              <dt class="text-muted-foreground">{t('purchases.editor.deductible-vat')}</dt>
-              <dd class="text-right tabular-nums">{money(totals().deductibleTaxMinor)}</dd>
-              <Show when={totals().withholdingMinor > 0}>
-                <dt class="text-muted-foreground">{t('invoicing.preview.withholding', { rate: withholdingRateBps() / 100 })}</dt>
-                <dd class="text-right tabular-nums">{`-${money(totals().withholdingMinor)}`}</dd>
-              </Show>
-              <dt class="font-semibold">{t('invoicing.preview.amount-due')}</dt>
-              <dd class="text-right font-semibold tabular-nums">{money(totals().payableMinor)}</dd>
-            </dl>
-            <Show when={totalMismatch()}>
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-orange-500/30 bg-orange-500/8 p-3 text-sm sm:col-span-2">
-                <p class="min-w-0 flex-1">{t('purchases.editor.total-mismatch', { printed: money(extraction()!.printedTotal ?? 0), computed: money(totals().totalMinor) })}</p>
-                <Button size="sm" variant="outline" class="shrink-0" onClick={() => assistantPanel.ask(t('purchases.editor.total-mismatch.ask-prompt', { printed: money(extraction()!.printedTotal ?? 0), computed: money(totals().totalMinor) }))}>
-                  <div class="i-tabler-sparkles mr-1.5 size-4" />
-                  {t('purchases.editor.ask-paqui')}
-                </Button>
-              </div>
-            </Show>
-            <FormField label={t('invoicing.editor.notes')} class="sm:col-span-2">
-              <TextArea value={notes()} onInput={event => setNotes(event.currentTarget.value)} />
-            </FormField>
-          </section>
-
-          <Show when={kind() !== 'delivery_note'}>
-            <PaymentScheduleFields
-              paymentMethod={paymentMethod()}
-              onPaymentMethodChange={setPaymentMethod}
-              rows={shownScheduleRows()}
-              onRowsChange={(rows) => {
-                setScheduleRows(rows);
-                setInstalmentsSource(undefined);
-              }}
-              issueDate={issueDate()}
-              payableMinor={totals().payableMinor}
-              currency={currency()}
-              source={instalmentsSource()}
-              contactTermsDays={supplierTermsDays()}
-              isPaid={isPaid()}
-              paidControl={(
-                <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-                  <div class={cn(isPaid() && 'font-semibold')}>
-                    <SimpleCheckbox checked={isPaid()} onChange={setPaidChoice} label={t('purchases.editor.already-paid')} />
-                  </div>
-                  <Show when={isPaid()}>
-                    <label class="flex items-center gap-2 text-sm text-muted-foreground">
-                      {t('purchases.editor.paid-on')}
-                      <TextField
-                        type="date"
-                        class="h-9 w-40"
-                        value={paidDate() || issueDate()}
-                        onInput={(event) => {
-                          setPaidDate(event.currentTarget.value);
-                          setPaidChoice(true);
-                        }}
-                      />
-                    </label>
-                  </Show>
-                </div>
-              )}
-            />
-          </Show>
-
+          </div>
+          <FormField label={t('invoicing.editor.notes')}>
+            <TextArea value={notes()} onInput={event => setNotes(event.currentTarget.value)} />
+          </FormField>
           <PurchaseMetadataFields value={metadata()} onChange={setMetadata} />
         </div>
+      </EditorFoldedSection>
 
-        <Show when={documentQuery.data?.document}>
-          {getDocument => (
-            <aside class="min-w-0 lg:sticky lg:top-6 lg:self-start">
-              {/* As tall as the paper, scrolled within the screen when it is longer */}
-              <div class="max-h-[calc(100dvh-9rem)] overflow-auto rounded-xl border bg-card">
-                <DocumentSidePreview document={getDocument()} />
-              </div>
-            </aside>
-          )}
-        </Show>
-      </div>
-
-    </main>
+      {leaveGuard.elements}
+    </EditorPage>
   );
 }

@@ -105,7 +105,7 @@ describe('purchases extraction models', () => {
   });
 
   test('without any printed due date, the supplier usual payment terms are used; a delivery note has no due date', () => {
-    const fromContact = toPurchaseInvoiceDraft({ extraction: extraction({ dueDate: null }), supplierId: 'ctc_1', documentId: 'doc_1', contactTermsDays: 45 });
+    const fromContact = toPurchaseInvoiceDraft({ extraction: extraction({ dueDate: null }), supplierId: 'ctc_1', documentId: 'doc_1', contactTermsDays: [45] });
     expect(fromContact.instalments).toEqual([{ dueDate: new Date('2026-09-17T00:00:00.000Z'), amountMinor: 181_500 }]);
     expect(fromContact.instalmentsSource).toBe('contact_terms');
 

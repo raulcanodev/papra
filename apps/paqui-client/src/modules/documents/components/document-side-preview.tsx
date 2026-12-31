@@ -43,12 +43,13 @@ async function renderPdfPages({ data, onPage }: { data: ArrayBuffer; onPage: (ur
 const hasFinePointer = () => typeof window !== 'undefined' && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 // When the magnifier is on, the part of the page under the pointer is shown magnified in place, like a shop's product photo
-const MagnifiableImage: Component<{ src: string; alt: string; canMagnify: boolean }> = (props) => {
+const MagnifiableImage: Component<{ src: string; alt: string; canMagnify: boolean; onClick?: () => void }> = (props) => {
   const [position, setPosition] = createSignal<{ x: number; y: number } | null>(null);
 
   return (
     <div
-      class={cn('relative overflow-hidden', props.canMagnify && 'cursor-zoom-in')}
+      class={cn('relative overflow-hidden', (props.canMagnify || props.onClick) && 'cursor-zoom-in')}
+      onClick={() => props.onClick?.()}
       onMouseMove={(event) => {
         if (!props.canMagnify) {
           return;
@@ -75,7 +76,7 @@ const MagnifiableImage: Component<{ src: string; alt: string; canMagnify: boolea
  * The paper next to a form that is filled from it: as tall as the document itself (no empty viewer around a short
  * invoice), page after page, and magnified under the mouse on a computer when the magnifier is turned on. Other kinds of files use the full preview.
  */
-export const DocumentSidePreview: Component<{ document: Document }> = (props) => {
+export const DocumentSidePreview: Component<{ document: Document; onExpand?: () => void }> = (props) => {
   const { t } = useI18n();
   const isPdf = () => props.document.mimeType === 'application/pdf';
   const isImage = () => IMAGE_MIME_TYPES.includes(props.document.mimeType);
@@ -136,7 +137,7 @@ export const DocumentSidePreview: Component<{ document: Document }> = (props) =>
           )}
         >
           <Show when={hasFinePointer()}>
-            <div class="sticky top-0 z-10 flex justify-end border-b bg-card/95 px-3 py-2 backdrop-blur">
+            <div class="sticky top-0 z-10 flex min-h-11 items-center justify-end border-b bg-card/95 px-3 py-2 backdrop-blur">
               <Toggle class="flex items-center gap-2" checked={isMagnifierOn()} onChange={setIsMagnifierOn}>
                 <SwitchLabel class="text-xs text-muted-foreground">{t('documents.preview.magnifier')}</SwitchLabel>
                 <SwitchControl><SwitchThumb /></SwitchControl>
@@ -144,7 +145,7 @@ export const DocumentSidePreview: Component<{ document: Document }> = (props) =>
             </div>
           </Show>
           <div class="divide-y">
-            <For each={pages()}>{(url, index) => <MagnifiableImage src={url} alt={`${props.document.name} · ${index() + 1}`} canMagnify={isMagnifierOn()} />}</For>
+            <For each={pages()}>{(url, index) => <MagnifiableImage src={url} alt={`${props.document.name} · ${index() + 1}`} canMagnify={isMagnifierOn()} onClick={props.onExpand} />}</For>
           </div>
         </Show>
       </Match>

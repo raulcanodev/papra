@@ -39,6 +39,7 @@ import { userLastSeenChangelogMigration } from './list/0036-user-last-seen-chang
 import { invoiceNumberChoiceMigration } from './list/0037-invoice-number-choice.migration';
 import { oauthConnectionsMigration } from './list/0038-oauth-connections.migration';
 import { organizationBillingMigration } from './list/0039-organization-billing.migration';
+import { contactPaymentConditionsMigration } from './list/0040-contact-payment-conditions.migration';
 
 export const migrations: Migration[] = [
   postgresInitialSchemaMigration,
@@ -80,4 +81,5 @@ export const migrations: Migration[] = [
   invoiceNumberChoiceMigration,
   oauthConnectionsMigration,
   organizationBillingMigration,
+  contactPaymentConditionsMigration,
 ];

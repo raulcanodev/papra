@@ -7,6 +7,7 @@ import { EntityIconPicker } from '@/modules/ui/components/entity-icon';
 import { SimpleCheckbox } from '@/modules/ui/components/simple-checkbox';
 import { TextField } from '@/modules/ui/components/textfield';
 import { getContactFallbackIcon } from '../contacts.constants';
+import { ContactPaymentFields } from './contact-payment-fields';
 
 export function emptyContact(overrides: Partial<ContactInput> = {}): ContactInput {
   return {
@@ -24,6 +25,9 @@ export function emptyContact(overrides: Partial<ContactInput> = {}): ContactInpu
     bankAccount: null,
     currency: 'EUR',
     paymentTermsDays: null,
+    laterPaymentTermsDays: [],
+    paymentDays: [],
+    paymentMethod: null,
     notes: null,
     icon: null,
     iconColor: null,
@@ -51,6 +55,9 @@ export function toContactInput(contact: ContactInput): ContactInput {
     bankAccount: contact.bankAccount,
     currency: contact.currency,
     paymentTermsDays: contact.paymentTermsDays,
+    laterPaymentTermsDays: contact.laterPaymentTermsDays ?? [],
+    paymentDays: contact.paymentDays ?? [],
+    paymentMethod: contact.paymentMethod ?? null,
     notes: contact.notes,
     icon: contact.icon ?? null,
     iconColor: contact.iconColor ?? null,
@@ -96,7 +103,7 @@ export function ContactFormFields(props: {
         <TextField value={props.value.bankAccount ?? ''} placeholder={t('contacts.form.bank-account.placeholder')} autocomplete="off" spellcheck={false} class="font-mono" onInput={event => set('bankAccount', optional(event.currentTarget.value))} />
       </FormField>
       <Show when={hasBillingTerms()}>
-        <FormField label={t('invoicing.customer-form.payment-terms')}><TextField type="number" min="0" max="365" value={props.value.paymentTermsDays ?? ''} onInput={event => set('paymentTermsDays', event.currentTarget.value === '' ? null : Number(event.currentTarget.value))} /></FormField>
+        <ContactPaymentFields value={props.value} onChange={props.onChange} />
       </Show>
       <Show when={props.value.isCustomer}>
         <div class="sm:col-span-2">

@@ -1,15 +1,17 @@
+import type { InvoicePaymentRow } from '../invoice-payments.models';
 import type { Invoice, InvoiceDeliveryNote, InvoiceDraftInput, InvoiceItemInput, InvoiceTemplateId, InvoicingProduct } from '../invoicing.types';
 import type { Contact } from '@/modules/contacts/contacts.types';
 import type { DeliveryNote } from '@/modules/delivery-notes/delivery-notes.types';
 import type { PaymentMethod } from '@/modules/due-dates/due-dates.types';
 import { A, useNavigate, useParams, useSearchParams } from '@solidjs/router';
 import { createMutation, useQuery } from '@tanstack/solid-query';
-import { createEffect, createSignal, Index, on, Show } from 'solid-js';
+import { createEffect, createSignal, on, Show, untrack } from 'solid-js';
 import { ContactFormFields, emptyContact } from '@/modules/contacts/components/contact-form';
+import { describePaymentTerms, hasPaymentTerms } from '@/modules/contacts/contact-payment-terms';
 import { createContact, fetchContacts, getContactsQueryKey } from '@/modules/contacts/contacts.services';
 import { InvoiceDeliveryNotesField } from '@/modules/delivery-notes/components/invoice-delivery-notes-field';
-import { PAYMENT_METHOD_LABEL_I18N_KEYS, PAYMENT_METHODS } from '@/modules/due-dates/due-dates.constants';
-import { getDocumentLocale } from '@/modules/i18n/document-locale';
+import { PaymentMethodField } from '@/modules/due-dates/components/payment-method-field';
+import { computeCollectionInstalments } from '@/modules/due-dates/due-dates.models';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { getContactPricesQueryKey } from '@/modules/pricing/components/contact-price-list-field';
 import { fetchContactPrices } from '@/modules/pricing/pricing.services';
@@ -19,9 +21,10 @@ import { cn } from '@/modules/shared/style/cn';
 import { useUnsavedChangesGuard } from '@/modules/shared/unsaved-changes';
 import { Badge } from '@/modules/ui/components/badge';
 import { Button } from '@/modules/ui/components/button';
-import { DecimalField } from '@/modules/ui/components/decimal-field';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/modules/ui/components/dialog';
 import { EditorBar } from '@/modules/ui/components/editor-bar';
+import { EDITOR_FIELDS_CLASS, EDITOR_STACKED_ONLY_CLASS, EditorFoldedSection, EditorPage, EditorSection } from '@/modules/ui/components/editor-layout';
+import { PaperDialog } from '@/modules/ui/components/paper-dialog';
 import { SimpleCheckbox } from '@/modules/ui/components/simple-checkbox';
 import { SimpleSelect } from '@/modules/ui/components/simple-select';
 import { createToast } from '@/modules/ui/components/sonner';
@@ -33,9 +36,12 @@ import { getOrganizationRouteHref } from '@/modules/ui/navigation/organization-n
 import { useReturnHref } from '@/modules/ui/navigation/return-to';
 import { FormField, SaveButton } from '../components/catalog-page';
 import { CustomerSelector, customerSummary } from '../components/customer-selector';
-import { getLineNetMinor, InvoicePreview } from '../components/invoice-preview';
+import { InvoiceLineFields } from '../components/invoice-line-fields';
+import { InvoicePaymentFields } from '../components/invoice-payment-fields';
+import { getLineEquivalenceSurchargeMinor, getLineNetMinor, getLineTaxMinor, getWithholdingMinor, InvoicePreview } from '../components/invoice-preview';
+import { InvoiceSummary } from '../components/invoice-summary';
 import { getProductsQueryKey } from '../components/product-form';
-import { ProductSelector } from '../components/product-selector';
+import { fromInvoicePaymentRows, isInvoicePaymentScheduleValid, toInvoicePaymentRows } from '../invoice-payments.models';
 import { WITHHOLDING_RATES_BPS } from '../invoicing.constants';
 import { isInvoiceItemReady } from '../invoicing.models';
 import { createInvoice, createProduct, downloadInvoicePdf, downloadInvoicePreview, fetchFiscalProfile, fetchInvoice, fetchInvoiceBranding, fetchInvoiceSeries, fetchProducts, fetchTaxRates, issueInvoice, sendInvoice, updateInvoice } from '../invoicing.services';
@@ -50,14 +56,6 @@ function plusDays(days: number) {
   return date.toISOString().slice(0, 10);
 }
 const newLine = (taxRateBps = 2_100): InvoiceItemInput => ({ description: '', quantityMillis: 1_000, unitPriceMinor: 0, taxRateBps, discountRateBps: 0, discountMinor: 0 });
-
-function formatMoney(minor: number, currency: string) {
-  try {
-    return new Intl.NumberFormat(getDocumentLocale(), { style: 'currency', currency }).format(minor / 100);
-  } catch {
-    return `${(minor / 100).toFixed(2)} ${currency}`;
-  }
-}
 
 function IssuedChoice(props: { icon: string; primary?: boolean; disabled?: boolean; onClick: () => void; children: string }) {
   return (
@@ -76,14 +74,10 @@ function IssuedChoice(props: { icon: string; primary?: boolean; disabled?: boole
   );
 }
 
-function SectionTitle(props: { children?: string }) {
-  return <h2 class="mb-3 text-[15px] font-semibold">{props.children}</h2>;
-}
-
 // Also the editor of proformas: the same lines and totals, without what only an invoice needs (series, due date,
 // delivery notes) and saved instead of issued
 export function CreateInvoicePage(props: { isProforma?: boolean }) {
-  const { t } = useI18n();
+  const { t, getLocale } = useI18n();
   const { getErrorMessage } = useI18nApiErrors();
   const params = useParams();
   const navigate = useNavigate();
@@ -114,7 +108,10 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
   const [issueDate, setIssueDate] = createSignal(today());
   const [hasDueDate, setHasDueDate] = createSignal(false);
   const [dueDate, setDueDate] = createSignal(plusDays(30));
+  const [paymentRows, setPaymentRows] = createSignal<InvoicePaymentRow[]>([]);
   const [paymentMethod, setPaymentMethod] = createSignal<PaymentMethod | null>(null);
+  // The due dates follow the terms of the customer, the issue date and the total until they are changed by hand
+  const [followsTerms, setFollowsTerms] = createSignal(!params.invoiceId);
   const [currency, setCurrency] = createSignal('EUR');
   const [templateId, setTemplateId] = createSignal<InvoiceTemplateId>('minimal');
   const [withholdingRateBps, setWithholdingRateBps] = createSignal<number | null>(null);
@@ -126,19 +123,15 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
   const [deliveryNotesAddedToItems, setDeliveryNotesAddedToItems] = createSignal<string[]>([]);
   const [isMoreDetailsOpen, setIsMoreDetailsOpen] = createSignal(false);
   const [isCustomerDialogOpen, setIsCustomerDialogOpen] = createSignal(false);
+  const [isPaperOpen, setIsPaperOpen] = createSignal(false);
   const [isProformaSaveOpen, setIsProformaSaveOpen] = createSignal(false);
   const [newCustomer, setNewCustomer] = createSignal(emptyContact({ isCustomer: true }));
-  // The lines whose discount field is open: a line with a discount always shows it
-  const [discountLines, setDiscountLines] = createSignal<number[]>([]);
-  // The lines whose discount is a fixed amount instead of a percentage: a line with an amount off always is
-  const [amountDiscountLines, setAmountDiscountLines] = createSignal<number[]>([]);
-  const isAmountDiscount = (index: number) => (items()[index]?.discountMinor ?? 0) > 0 || amountDiscountLines().includes(index);
   // The invoice just issued: the dialog then offers to send it or download it
   const [issuedInvoice, setIssuedInvoice] = createSignal<Invoice | null>(null);
 
   // Leaving a draft with changes asks first
   const leaveGuard = useUnsavedChangesGuard({
-    snapshot: () => ({ requestedNumber: requestedNumber(), restartNumbering: restartNumbering(), customerId: customerId(), seriesId: seriesId(), salesRepresentativeId: salesRepresentativeId(), issueDate: issueDate(), dueDate: hasDueDate() ? dueDate() : null, paymentMethod: paymentMethod(), currency: currency(), templateId: templateId(), withholdingRateBps: withholdingRateBps(), equivalenceSurcharge: equivalenceSurcharge(), notes: notes(), items: items(), deliveryNotes: deliveryNotes().map(({ id }) => id) }),
+    snapshot: () => ({ paymentRows: paymentRows(), requestedNumber: requestedNumber(), restartNumbering: restartNumbering(), customerId: customerId(), seriesId: seriesId(), salesRepresentativeId: salesRepresentativeId(), issueDate: issueDate(), dueDate: hasDueDate() ? dueDate() : null, paymentMethod: paymentMethod(), currency: currency(), templateId: templateId(), withholdingRateBps: withholdingRateBps(), equivalenceSurcharge: equivalenceSurcharge(), notes: notes(), items: items(), deliveryNotes: deliveryNotes().map(({ id }) => id) }),
   });
 
   let loadedInvoiceId: string | undefined;
@@ -158,6 +151,8 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     setHasDueDate(invoice.dueDate !== null);
     setDueDate(invoice.dueDate?.toISOString().slice(0, 10) ?? plusDays(30));
     setPaymentMethod(invoice.paymentMethod ?? null);
+    // An empty draft has nothing to share out yet: only its due date
+    setPaymentRows(toInvoicePaymentRows(invoice.instalments).filter((row, _, rows) => rows.length > 1 || row.amountMinor > 0));
     setCurrency(invoice.currency);
     setTemplateId(invoice.templateId);
     setWithholdingRateBps(invoice.withholdingRateBps);
@@ -277,14 +272,16 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
       setSavedDeliveryNotes([]);
       setDeliveryNotesAddedToItems([]);
     }
+    // The usual method of the customer; one chosen by hand stays when the customer has none
+    const previousMethod = selectedCustomer()?.paymentMethod ?? null;
+    setPaymentMethod(current => customer.paymentMethod ?? (current === previousMethod ? null : current));
     setCustomerId(customer.id);
     // A retailer customer under the equivalence surcharge gets it by default, it can still be unchecked on this invoice
     setEquivalenceSurcharge(customer.equivalenceSurcharge ?? false);
     setCurrency(customer.currency);
-    // A customer without payment terms takes the ones of the fiscal profile
-    setDueDate(plusDays(customer.paymentTermsDays ?? profileQuery.data?.profile?.paymentTermsDays ?? 30));
+    setFollowsTerms(true);
     // A due date is opt-in, unless this customer has payment terms of its own
-    setHasDueDate(current => current || (customer.paymentTermsDays ?? null) !== null);
+    setHasDueDate(current => current || hasPaymentTerms(customer));
   };
 
   // A new invoice opened from a customer's page (?customerId=) starts with that customer chosen
@@ -326,8 +323,9 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     seriesId: isProforma() ? null : seriesId() || null,
     salesRepresentativeId: salesRepresentativeId() || null,
     issueDate: new Date(`${issueDate()}T00:00:00.000Z`),
-    dueDate: !isProforma() && hasDueDate() ? new Date(`${dueDate()}T00:00:00.000Z`) : null,
+    dueDate: !isProforma() && paymentRows().length === 0 && hasDueDate() ? new Date(`${dueDate()}T00:00:00.000Z`) : null,
     paymentMethod: paymentMethod(),
+    instalments: isProforma() ? undefined : fromInvoicePaymentRows(paymentRows()),
     currency: currency(),
     templateId: templateId(),
     withholdingRateBps: effectiveWithholdingRateBps(),
@@ -410,10 +408,6 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
   };
 
   const updateItem = (index: number, patch: Partial<InvoiceItemInput>) => setItems(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
-  const setDiscountMode = (index: number, mode: 'percent' | 'amount') => {
-    updateItem(index, { discountRateBps: 0, discountMinor: 0 });
-    setAmountDiscountLines(current => mode === 'amount' ? [...new Set([...current, index])] : current.filter(line => line !== index));
-  };
   const applyProduct = (index: number, name: string, product: InvoicingProduct | null) => {
     updateItem(index, product
       ? { productId: product.id, description: product.name, taxRateBps: product.taxRateBps, ...getProductPricing(product) }
@@ -477,7 +471,72 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     });
   };
 
-  const canSubmit = () => Boolean((!params.invoiceId || !invoiceQuery.isLoading) && customerId() && (isProforma() || !hasDueDate() || dueDate()) && items().length && items().every(isInvoiceItemReady));
+  const payableMinor = () => {
+    const subtotalMinor = items().reduce((sum, item) => sum + getLineNetMinor(item), 0);
+    return items().reduce((sum, item) => sum + getLineNetMinor(item) + getLineTaxMinor(item) + (equivalenceSurcharge() ? getLineEquivalenceSurchargeMinor(item) : 0), 0) - getWithholdingMinor({ subtotalMinor, withholdingRateBps: effectiveWithholdingRateBps() });
+  };
+  const changePaymentRows = (rows: InvoicePaymentRow[]) => {
+    setFollowsTerms(false);
+    setPaymentRows(rows);
+  };
+
+  // What is already received stays, the rest is due under the terms of the customer, or those of the fiscal profile
+  const getTermsSchedule = () => {
+    const customer = selectedCustomer();
+    const terms = customer && hasPaymentTerms(customer) ? customer : { paymentTermsDays: profileQuery.data?.profile?.paymentTermsDays ?? 30 };
+    const received = paymentRows().filter(row => row.status === 'paid');
+    const pendingMinor = payableMinor() - received.reduce((sum, row) => sum + row.amountMinor, 0);
+    const pending = computeCollectionInstalments({ issueDate: new Date(`${issueDate()}T00:00:00.000Z`), payableMinor: pendingMinor, terms })
+      .map(({ dueDate: date, amountMinor }): InvoicePaymentRow => ({ dueDate: date.toISOString().slice(0, 10), amountMinor, status: 'pending' }));
+
+    return { received, pendingMinor, pending };
+  };
+  const isSameSchedule = (a: InvoicePaymentRow[], b: InvoicePaymentRow[]) => a.length === b.length
+    && a.every((row, index) => row.dueDate === b[index]!.dueDate && row.amountMinor === b[index]!.amountMinor && row.status === b[index]!.status);
+
+  createEffect(() => {
+    if (!followsTerms() || isProforma() || !issueDate()) {
+      return;
+    }
+
+    const { received, pendingMinor, pending } = getTermsSchedule();
+    const current = untrack(paymentRows);
+    // A single due date for the whole amount is the plain due date field, unless it is already a row (a saved draft)
+    const isPlainDueDate = received.length === 0 && pending.length === 1 && (current.length !== 1 || pendingMinor <= 0);
+    const rows = isPlainDueDate ? [] : [...received, ...(pendingMinor > 0 ? pending : [])];
+
+    setDueDate(pending[0]!.dueDate);
+    if (!isSameSchedule(current, rows)) {
+      setPaymentRows(rows);
+    }
+  });
+
+  // A saved draft with the due dates of the terms keeps following them, one changed by hand stays as it was left
+  let areSavedTermsChecked = false;
+  createEffect(() => {
+    const invoice = invoiceQuery.data?.invoice;
+    if (!invoice || areSavedTermsChecked || !contactsQuery.data || profileQuery.isLoading) {
+      return;
+    }
+
+    areSavedTermsChecked = true;
+    untrack(() => {
+      const customer = selectedCustomer();
+      const { received, pending } = getTermsSchedule();
+      const isUnchanged = paymentRows().length === 0
+        ? hasDueDate() && pending.length === 1 && pending[0]!.dueDate === dueDate()
+        : isSameSchedule(paymentRows(), [...received, ...pending]);
+      setFollowsTerms(customer !== undefined && hasPaymentTerms(customer) && isUnchanged);
+    });
+  });
+
+  const applyCustomerTerms = () => {
+    setPaymentMethod(current => selectedCustomer()?.paymentMethod ?? current);
+    setHasDueDate(true);
+    setFollowsTerms(true);
+  };
+
+  const canSubmit = () => Boolean((!params.invoiceId || !invoiceQuery.isLoading) && customerId() && (isProforma() || paymentRows().length > 0 || !hasDueDate() || dueDate()) && items().length && items().every(isInvoiceItemReady) && (isProforma() || isInvoicePaymentScheduleValid(paymentRows(), payableMinor())));
   const canIssue = () => canSubmit() && Boolean(profileQuery.data?.profile);
 
   const saveLabel = () => t(isProforma() ? 'invoicing.proformas.save' : 'invoicing.editor.save-draft');
@@ -497,418 +556,321 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
     run: async () => mutation.mutateAsync({ issue: false }),
   });
 
+  const issueDateField = () => (
+    <FormField label={t('invoicing.editor.issue-date')}><TextField class="h-10" type="date" value={issueDate()} onInput={event => setIssueDate(event.currentTarget.value)} /></FormField>
+  );
+  const viewLabel = () => t(isProforma() ? 'invoicing.proformas.view' : 'invoicing.editor.view');
+
   return (
-    <div class="w-full px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:py-8">
-      {leaveGuard.elements}
-      {/* On a phone the preview, and its buttons, come after the whole form: the bar keeps them on top */}
-      <EditorBar
-        class="md:hidden"
-        backHref={returnHref()}
-        backLabel={t('invoicing.editor.back')}
-        title={numberTitle()}
-        secondaryActions={[{ label: t('invoicing.editor.preview'), icon: 'i-tabler-eye', disabled: !canSubmit(), isLoading: previewMutation.isPending, onSelect: () => previewMutation.mutate() }]}
-        actions={(
-          <>
-            <Button type="button" size="sm" disabled={!canSubmit()} isLoading={mutation.isPending && !mutation.variables?.issue} onClick={startSave}>
-              {saveLabel()}
-            </Button>
-            <Show when={!isProforma()}>
-              <Button type="button" size="sm" disabled={!canIssue()} isLoading={mutation.isPending && mutation.variables?.issue} onClick={() => mutation.mutate({ issue: true })}>
-                {t('invoicing.editor.issue')}
+    <EditorPage
+      bar={(
+        <EditorBar
+          backHref={returnHref()}
+          backLabel={t('invoicing.editor.back')}
+          title={numberTitle()}
+          meta={!isProforma() && <Badge variant="secondary">{t('invoicing.status.draft')}</Badge>}
+          secondaryActions={[
+            { label: viewLabel(), icon: 'i-tabler-eye', isMobileOnly: true, onSelect: () => setIsPaperOpen(true) },
+            { label: t('invoicing.editor.download-pdf'), icon: 'i-tabler-download', isMobileOnly: true, disabled: !canSubmit(), isLoading: previewMutation.isPending, onSelect: () => previewMutation.mutate() },
+          ]}
+          actions={(
+            // With the summary under the form, its buttons are far: the bar has them too
+            <div class={cn('flex items-center gap-2', EDITOR_STACKED_ONLY_CLASS)}>
+              <Button type="button" size="sm" variant={isProforma() ? 'default' : 'outline'} disabled={!canSubmit()} isLoading={mutation.isPending && !mutation.variables?.issue} aria-label={saveLabel()} onClick={startSave}>
+                {isProforma() ? saveLabel() : t('invoicing.editor.save-short')}
               </Button>
-            </Show>
-          </>
-        )}
-      />
-      <div class="grid w-full gap-10 lg:(grid-cols-[minmax(0,460px)_minmax(0,560px)] justify-center) xl:gap-14">
-        {/* Form */}
-        <form class="min-w-0 space-y-10" onSubmit={event => event.preventDefault()}>
-          <div class="flex items-center justify-end gap-4 md:justify-between">
-            <div class="hidden min-w-0 items-center gap-2.5 md:flex">
-              <Button as={A} href={returnHref()} variant="ghost" size="icon-sm" class="-ml-2 text-muted-foreground" aria-label={t('invoicing.editor.back')}>
-                <div class="i-tabler-arrow-left size-4" />
-              </Button>
-              <h1 class="truncate text-[28px] font-semibold tracking-tight">{numberTitle()}</h1>
               <Show when={!isProforma()}>
-                <Badge variant="secondary">{t('invoicing.status.draft')}</Badge>
+                <Button type="button" size="sm" disabled={!canIssue()} isLoading={mutation.isPending && mutation.variables?.issue} aria-label={t('invoicing.editor.issue')} onClick={() => mutation.mutate({ issue: true })}>
+                  {t('invoicing.editor.issue-short')}
+                </Button>
               </Show>
             </div>
+          )}
+        />
+      )}
+      notices={(
+        <Show when={profileQuery.data && !profileQuery.data.profile}>
+          <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-warning/30 bg-warning/5 p-4">
+            <div>
+              <div class="text-sm font-medium">{t('invoicing.editor.profile-missing.title')}</div>
+              <div class="text-sm text-muted-foreground">{t('invoicing.editor.profile-missing.description')}</div>
+            </div>
+            <Button as={A} size="sm" variant="outline" href={getOrganizationRouteHref({ organizationId: params.organizationId, routeId: 'settingsFiscalProfile' })}>{t('invoicing.editor.profile-missing.action')}</Button>
+          </div>
+        </Show>
+      )}
+      summary={(
+        <InvoiceSummary
+          items={items()}
+          currency={currency()}
+          withholdingRateBps={effectiveWithholdingRateBps()}
+          equivalenceSurcharge={equivalenceSurcharge()}
+          payableMinor={payableMinor()}
+          isProforma={isProforma()}
+          paymentMethod={paymentMethod()}
+          dueDate={hasDueDate() && dueDate() ? dueDate() : null}
+          paymentRows={paymentRows()}
+        />
+      )}
+      actions={(
+        <>
+          <Show when={!isProforma()}>
+            <Button
+              type="button"
+              disabled={!canIssue()}
+              title={canIssue() ? undefined : t('invoicing.editor.issue-requirements')}
+              isLoading={mutation.isPending && mutation.variables?.issue}
+              onClick={() => mutation.mutate({ issue: true })}
+            >
+              {t('invoicing.editor.issue')}
+            </Button>
+          </Show>
+          <Button type="button" variant={isProforma() ? 'default' : 'outline'} disabled={!canSubmit()} isLoading={mutation.isPending && !mutation.variables?.issue} onClick={startSave}>
+            {saveLabel()}
+          </Button>
+          <Button type="button" variant="ghost" class="gap-1.5" onClick={() => setIsPaperOpen(true)}>
+            <div class="i-tabler-eye size-4" />
+            {viewLabel()}
+          </Button>
+        </>
+      )}
+    >
+      <EditorSection title={t('invoicing.editor.customer')}>
+        <Show
+          when={selectedCustomer()}
+          fallback={<CustomerSelector customers={customers()} onSelect={selectCustomer} onCreate={openNewCustomerDialog} />}
+        >
+          {customer => (
+            <div class="flex items-start gap-3">
+              <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium">
+                {customer().name.trim().charAt(0).toUpperCase()}
+              </span>
+              <div class="min-w-0 flex-1 text-sm">
+                <div class="truncate font-medium">{customer().name}</div>
+                <div class="truncate text-xs text-muted-foreground">{customer().email || t('invoicing.editor.customer.no-email')}</div>
+                <Show when={customerSummary(customer())}>{summary => <div class="truncate text-xs text-muted-foreground">{summary()}</div>}</Show>
+                <Show when={customerPriceList()}>
+                  {priceList => (
+                    <div class="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-px text-[11px] font-medium text-primary">
+                      <div class="i-tabler-tags size-3" />
+                      {priceList().discountRateBps > 0 ? t('pricing.invoice.price-list-discount', { name: priceList().name, discount: priceList().discountRateBps / 100 }) : t('pricing.invoice.price-list', { name: priceList().name })}
+                    </div>
+                  )}
+                </Show>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={() => setCustomerId('')}>{t('invoicing.editor.customer.change')}</Button>
+            </div>
+          )}
+        </Show>
+      </EditorSection>
+
+      <EditorSection title={t('invoicing.editor.items')} description={t('invoicing.editor.items.description')}>
+        <Show when={customerId() && !isProforma()}>
+          <InvoiceDeliveryNotesField
+            organizationId={params.organizationId}
+            customerId={customerId()}
+            deliveryNotes={deliveryNotes()}
+            savedDeliveryNotes={savedDeliveryNotes()}
+            onAdd={addDeliveryNotes}
+            onRemove={deliveryNoteId => setDeliveryNotes(current => current.filter(note => note.id !== deliveryNoteId))}
+          />
+        </Show>
+        <InvoiceLineFields
+          items={items()}
+          products={productsQuery.data?.products ?? []}
+          taxRates={taxRates()}
+          currency={currency()}
+          onItemChange={updateItem}
+          onProductChange={applyProduct}
+          onCreateProduct={createLineProduct}
+          onAdd={() => setItems(current => [...current, newLine(defaultTaxRateBps())])}
+          onRemove={index => setItems(current => current.filter((_, itemIndex) => itemIndex !== index))}
+        />
+      </EditorSection>
+
+      <Show
+        when={!isProforma()}
+        fallback={(
+          <EditorSection title={t('invoicing.editor.details')}>
+            <div class={EDITOR_FIELDS_CLASS}>
+              {issueDateField()}
+              <PaymentMethodField value={paymentMethod()} onChange={setPaymentMethod} />
+            </div>
+          </EditorSection>
+        )}
+      >
+        <InvoicePaymentFields
+          rows={paymentRows()}
+          onChange={changePaymentRows}
+          terms={(
+            <Show when={selectedCustomer() && describePaymentTerms({ contact: selectedCustomer()!, t, locale: getLocale() })}>
+              {getTerms => (
+                <p class="mt-2">
+                  {t('invoicing.payments.customer-terms', { name: selectedCustomer()!.name, terms: getTerms() })}
+                  <Show when={!followsTerms()}>
+                    {' '}
+                    <button type="button" class="font-medium text-primary hover:underline" onClick={applyCustomerTerms}>{t('invoicing.payments.apply-customer-terms')}</button>
+                  </Show>
+                </p>
+              )}
+            </Show>
+          )}
+          payableMinor={payableMinor()}
+          currency={currency()}
+          issueDate={issueDate()}
+          dueDate={dueDate()}
+          issueDateControl={issueDateField()}
+          methodControl={<PaymentMethodField value={paymentMethod()} onChange={setPaymentMethod} />}
+          dueDateControl={(
+            <div class="text-sm">
+              <div class="mb-1.5 flex items-center gap-1.5">
+                <Switch
+                  class="flex items-center gap-2"
+                  checked={hasDueDate()}
+                  onChange={(checked) => {
+                    setHasDueDate(checked);
+                    if (!checked) {
+                      setFollowsTerms(false);
+                    }
+                  }}
+                >
+                  <SwitchControl><SwitchThumb /></SwitchControl>
+                  <SwitchLabel class="font-medium">{t('invoicing.editor.due-date')}</SwitchLabel>
+                </Switch>
+                <Tooltip>
+                  <TooltipTrigger
+                    as="button"
+                    type="button"
+                    aria-label={t('invoicing.editor.due-date.hint')}
+                    class="flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div class="i-tabler-info-circle size-4" />
+                  </TooltipTrigger>
+                  <TooltipContent class="max-w-64">{t('invoicing.editor.due-date.hint')}</TooltipContent>
+                </Tooltip>
+              </div>
+              <Show when={hasDueDate()}>
+                <TextField
+                  class="h-10"
+                  type="date"
+                  aria-label={t('invoicing.editor.due-date')}
+                  value={dueDate()}
+                  onInput={(event) => {
+                    setFollowsTerms(false);
+                    setDueDate(event.currentTarget.value);
+                  }}
+                />
+              </Show>
+            </div>
+          )}
+        />
+      </Show>
+
+      {/* These keep sensible defaults, so they stay folded until needed */}
+      <EditorFoldedSection
+        title={t('invoicing.editor.more-details')}
+        description={t(isProforma() ? 'invoicing.proformas.more-details.description' : 'invoicing.editor.more-details.description')}
+        isOpen={isMoreDetailsOpen()}
+        onOpenChange={setIsMoreDetailsOpen}
+      >
+        <div class={EDITOR_FIELDS_CLASS}>
+          <Show when={!isProforma()}>
+            <FormField label={t('invoicing.editor.series')}>
+              <SimpleSelect
+                triggerClass="h-10"
+                value={seriesId()}
+                onChange={(value) => {
+                  setSeriesId(value);
+                  setRequestedNumber(null);
+                  setRestartNumbering(false);
+                }}
+                options={[
+                  { value: '', label: t('invoicing.editor.series.default') },
+                  ...(seriesQuery.data?.series ?? []).map(series => ({ value: series.id, label: `${series.name} · ${series.prefix}` })),
+                ]}
+              />
+            </FormField>
+          </Show>
+          <FormField label={t('invoicing.editor.sales-representative')}>
             <SimpleSelect
-              aria-label={t('invoicing.common.currency')}
-              class="shrink-0"
-              triggerClass="h-8 w-auto gap-2 rounded-full border-transparent bg-muted px-3 font-medium shadow-none hover:bg-accent"
+              triggerClass="h-10"
+              value={salesRepresentativeId()}
+              onChange={setSalesRepresentativeId}
+              options={[
+                { value: '', label: t('invoicing.editor.sales-representative.none') },
+                ...salesRepresentatives().map(person => ({ value: person.id, label: person.name })),
+              ]}
+            />
+          </FormField>
+          <FormField label={t('invoicing.common.currency')}>
+            <SimpleSelect
+              triggerClass="h-10"
               value={currency()}
               onChange={setCurrency}
               options={(CURRENCIES.includes(currency()) ? CURRENCIES : [currency(), ...CURRENCIES]).map(code => ({ value: code, label: code }))}
             />
+          </FormField>
+          <FormField label={t('invoicing.common.pdf-style')}>
+            <SimpleSelect
+              triggerClass="h-10"
+              value={templateId()}
+              onChange={value => setTemplateId(value as InvoiceTemplateId)}
+              options={[
+                { value: 'minimal', label: t('invoicing.common.pdf-style.minimal') },
+                { value: 'classic', label: t('invoicing.common.pdf-style.classic') },
+              ]}
+            />
+          </FormField>
+          <FormField label={t('invoicing.editor.withholding')}>
+            <SimpleSelect
+              triggerClass="h-10"
+              value={String(effectiveWithholdingRateBps())}
+              onChange={value => setWithholdingRateBps(Number(value))}
+              options={[...new Set([...WITHHOLDING_RATES_BPS, effectiveWithholdingRateBps()])].toSorted((a, b) => a - b).map(rateBps => ({
+                value: String(rateBps),
+                label: rateBps === 0 ? t('invoicing.editor.withholding.none') : `${rateBps / 100} %`,
+              }))}
+            />
+          </FormField>
+          <div class="@[420px]:col-span-2">
+            <SimpleCheckbox checked={equivalenceSurcharge()} onChange={setEquivalenceSurcharge} label={t('invoicing.editor.equivalence-surcharge')} />
+            <p class="mt-1 pl-6 text-xs text-muted-foreground">{t('invoicing.editor.equivalence-surcharge.description')}</p>
           </div>
+          <FormField label={t('invoicing.editor.notes')} class="@[420px]:col-span-2">
+            <TextArea value={notes()} placeholder={t('invoicing.editor.notes.placeholder')} onInput={event => setNotes(event.currentTarget.value)} />
+          </FormField>
+        </div>
+      </EditorFoldedSection>
 
-          <Show when={profileQuery.data && !profileQuery.data.profile}>
-            <div class="flex items-center justify-between gap-4 rounded-xl border border-warning/30 bg-warning/5 p-4">
-              <div>
-                <div class="text-sm font-medium">{t('invoicing.editor.profile-missing.title')}</div>
-                <div class="text-sm text-muted-foreground">{t('invoicing.editor.profile-missing.description')}</div>
-              </div>
-              <Button as={A} size="sm" variant="outline" href={getOrganizationRouteHref({ organizationId: params.organizationId, routeId: 'settingsFiscalProfile' })}>{t('invoicing.editor.profile-missing.action')}</Button>
-            </div>
-          </Show>
+      {leaveGuard.elements}
 
-          {/* Customer */}
-          <section>
-            <SectionTitle>{t('invoicing.editor.customer')}</SectionTitle>
-            <Show
-              when={selectedCustomer()}
-              fallback={<CustomerSelector customers={customers()} onSelect={selectCustomer} onCreate={openNewCustomerDialog} />}
-            >
-              {customer => (
-                <div class="flex items-start gap-3">
-                  <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-medium">
-                    {customer().name.trim().charAt(0).toUpperCase()}
-                  </span>
-                  <div class="min-w-0 flex-1 text-sm">
-                    <div class="truncate font-medium">{customer().name}</div>
-                    <div class="truncate text-xs text-muted-foreground">{customer().email || t('invoicing.editor.customer.no-email')}</div>
-                    <Show when={customerSummary(customer())}>{summary => <div class="truncate text-xs text-muted-foreground">{summary()}</div>}</Show>
-                    <Show when={customerPriceList()}>
-                      {priceList => (
-                        <div class="mt-1 inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-px text-[11px] font-medium text-primary">
-                          <div class="i-tabler-tags size-3" />
-                          {priceList().discountRateBps > 0 ? t('pricing.invoice.price-list-discount', { name: priceList().name, discount: priceList().discountRateBps / 100 }) : t('pricing.invoice.price-list', { name: priceList().name })}
-                        </div>
-                      )}
-                    </Show>
-                  </div>
-                  <Button type="button" size="sm" class="h-7" onClick={() => setCustomerId('')}>{t('invoicing.editor.customer.change')}</Button>
-                </div>
-              )}
-            </Show>
-          </section>
-
-          {/* Items */}
-          <section>
-            <div class="mb-3 flex items-center justify-between gap-3">
-              <h2 class="text-[15px] font-semibold">{t('invoicing.editor.items')}</h2>
-              <Button type="button" variant="outline" size="sm" class="gap-1.5" onClick={() => setItems(current => [...current, newLine(defaultTaxRateBps())])}>
-                <div class="i-tabler-plus size-4" />
-                {t('invoicing.editor.item.add')}
-              </Button>
-            </div>
-            <Show when={customerId() && !isProforma()}>
-              <InvoiceDeliveryNotesField
-                organizationId={params.organizationId}
-                customerId={customerId()}
-                deliveryNotes={deliveryNotes()}
-                savedDeliveryNotes={savedDeliveryNotes()}
-                onAdd={addDeliveryNotes}
-                onRemove={deliveryNoteId => setDeliveryNotes(current => current.filter(note => note.id !== deliveryNoteId))}
-              />
-            </Show>
-            <div class="divide-y border-y">
-              <Index each={items()}>
-                {(item, index) => (
-                  <div class="flex gap-3 py-5">
-                    <div class="-mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground text-xs font-semibold tabular-nums text-background" aria-hidden="true">
-                      {index + 1}
-                    </div>
-                    <div class="min-w-0 flex-1 space-y-4">
-                      <div class="flex items-end gap-2">
-                        <FormField label={t('invoicing.editor.item.product')} class="min-w-0 flex-1">
-                          <ProductSelector
-                            products={productsQuery.data?.products ?? []}
-                            value={item().description}
-                            selectedProductId={item().productId}
-                            onChange={(name, product) => applyProduct(index, name, product)}
-                            onCreate={name => createLineProduct(index, name)}
-                          />
-                        </FormField>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          class="mb-0.5 text-red-600"
-                          aria-label={t('invoicing.editor.item.remove')}
-                          disabled={items().length === 1}
-                          onClick={() => {
-                            setItems(current => current.filter((_, itemIndex) => itemIndex !== index));
-                            const shift = (lines: number[]) => lines.filter(line => line !== index).map(line => (line > index ? line - 1 : line));
-                            setDiscountLines(shift);
-                            setAmountDiscountLines(shift);
-                          }}
-                        >
-                          <div class="i-tabler-trash size-4" />
-                        </Button>
-                      </div>
-
-                      <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-end gap-2">
-                        <FormField label={t('invoicing.editor.item.quantity')}>
-                          <DecimalField class="h-10" maxDecimals={3} value={item().quantityMillis / 1_000} onValueChange={value => updateItem(index, { quantityMillis: Math.round(value * 1_000) })} />
-                        </FormField>
-                        <span class="pb-2.5 text-sm text-muted-foreground">×</span>
-                        <FormField label={t('invoicing.editor.item.price')}>
-                          <div class="relative">
-                            <DecimalField class="h-10 pr-11" maxDecimals={2} value={item().unitPriceMinor / 100} onValueChange={value => updateItem(index, { unitPriceMinor: Math.round(value * 100) })} />
-                            <span class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{currency()}</span>
-                          </div>
-                        </FormField>
-                        <span class="pb-2.5 text-sm text-muted-foreground">=</span>
-                        <div class="text-sm">
-                          <div class="mb-1.5 font-medium">{t('invoicing.editor.item.total')}</div>
-                          <div class="flex h-10 items-center truncate tabular-nums">{formatMoney(getLineNetMinor(item()), currency())}</div>
-                        </div>
-                      </div>
-
-                      <div class="flex items-center justify-between gap-4">
-                        <div class="text-sm font-medium">{t('invoicing.editor.item.tax')}</div>
-                        <SimpleSelect
-                          aria-label={t('invoicing.editor.item.tax-rate')}
-                          triggerClass="h-8 w-auto gap-2 rounded-full border-transparent bg-muted px-3 font-medium shadow-none"
-                          value={String(item().taxRateBps)}
-                          onChange={value => updateItem(index, { taxRateBps: Number(value) })}
-                          options={taxRates().map(tax => ({ value: String(tax.rateBps), label: `${tax.name} · ${tax.rateBps / 100}%` }))}
-                        />
-                      </div>
-
-                      <Show
-                        when={item().discountRateBps > 0 || (item().discountMinor ?? 0) > 0 || discountLines().includes(index)}
-                        fallback={(
-                          <button type="button" class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground" onClick={() => setDiscountLines(current => [...current, index])}>
-                            <div class="i-tabler-discount size-3.5" />
-                            {t('invoicing.editor.item.discount.add')}
-                          </button>
-                        )}
-                      >
-                        <div class="flex items-center justify-between gap-4">
-                          <div class="text-sm font-medium">{t('invoicing.editor.item.discount')}</div>
-                          <div class="flex items-center gap-1.5">
-                            <Show
-                              when={isAmountDiscount(index)}
-                              fallback={(
-                                <TextField
-                                  class="no-spinner h-8 w-24 text-right"
-                                  type="number"
-                                  min="0"
-                                  max="100"
-                                  step="0.01"
-                                  aria-label={t('invoicing.editor.item.discount')}
-                                  value={item().discountRateBps / 100}
-                                  onInput={event => updateItem(index, { discountRateBps: Math.min(10_000, Math.max(0, Math.round(Number(event.currentTarget.value) * 100))) })}
-                                />
-                              )}
-                            >
-                              <TextField
-                                class="no-spinner h-8 w-24 text-right"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                aria-label={t('invoicing.editor.item.discount')}
-                                value={(item().discountMinor ?? 0) / 100}
-                                onInput={event => updateItem(index, { discountMinor: Math.max(0, Math.round(Number(event.currentTarget.value) * 100)) })}
-                              />
-                            </Show>
-                            <div class="inline-flex h-8 items-center rounded-md bg-muted p-0.5" role="group" aria-label={t('invoicing.editor.item.discount.kind')}>
-                              <button
-                                type="button"
-                                class={cn('h-7 rounded px-2 text-xs font-medium transition-colors', isAmountDiscount(index) ? 'text-muted-foreground hover:text-foreground' : 'bg-background text-foreground shadow-sm')}
-                                aria-pressed={!isAmountDiscount(index)}
-                                aria-label={t('invoicing.editor.item.discount.percent')}
-                                onClick={() => isAmountDiscount(index) && setDiscountMode(index, 'percent')}
-                              >
-                                %
-                              </button>
-                              <button
-                                type="button"
-                                class={cn('h-7 rounded px-2 text-xs font-medium transition-colors', isAmountDiscount(index) ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-                                aria-pressed={isAmountDiscount(index)}
-                                aria-label={t('invoicing.editor.item.discount.amount')}
-                                onClick={() => !isAmountDiscount(index) && setDiscountMode(index, 'amount')}
-                              >
-                                {currency()}
-                              </button>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              class="size-7 text-muted-foreground"
-                              aria-label={t('invoicing.editor.item.discount.remove')}
-                              onClick={() => {
-                                updateItem(index, { discountRateBps: 0, discountMinor: 0 });
-                                setDiscountLines(current => current.filter(line => line !== index));
-                                setAmountDiscountLines(current => current.filter(line => line !== index));
-                              }}
-                            >
-                              <div class="i-tabler-x size-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                )}
-              </Index>
-
-            </div>
-          </section>
-
-          {/* Details */}
-          <section>
-            <SectionTitle>{t('invoicing.editor.details')}</SectionTitle>
-            <div class="grid gap-4 sm:grid-cols-2">
-              <FormField label={t('invoicing.editor.issue-date')}><TextField class="h-10" type="date" value={issueDate()} onInput={event => setIssueDate(event.currentTarget.value)} /></FormField>
-              <Show when={!isProforma()}>
-                <div class="text-sm">
-                  <div class="mb-1.5 flex items-center gap-1.5">
-                    <Switch class="flex items-center gap-2" checked={hasDueDate()} onChange={setHasDueDate}>
-                      <SwitchControl><SwitchThumb /></SwitchControl>
-                      <SwitchLabel class="font-medium">{t('invoicing.editor.due-date')}</SwitchLabel>
-                    </Switch>
-                    <Tooltip>
-                      <TooltipTrigger
-                        as="button"
-                        type="button"
-                        aria-label={t('invoicing.editor.due-date.hint')}
-                        class="flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <div class="i-tabler-info-circle size-4" />
-                      </TooltipTrigger>
-                      <TooltipContent class="max-w-64">{t('invoicing.editor.due-date.hint')}</TooltipContent>
-                    </Tooltip>
-                  </div>
-                  <Show when={hasDueDate()}>
-                    <TextField class="h-10" type="date" aria-label={t('invoicing.editor.due-date')} value={dueDate()} onInput={event => setDueDate(event.currentTarget.value)} />
-                  </Show>
-                </div>
-              </Show>
-            </div>
-
-            {/* The rest of the details keep sensible defaults, so they stay folded until needed */}
-            <div class="mt-5 border-y">
-              <button
-                type="button"
-                class="flex w-full items-center gap-3 py-3 text-left"
-                aria-expanded={isMoreDetailsOpen()}
-                onClick={() => setIsMoreDetailsOpen(open => !open)}
-              >
-                <div class="min-w-0 flex-1">
-                  <div class="text-sm font-medium">{t('invoicing.editor.more-details')}</div>
-                  <Show when={!isMoreDetailsOpen()}>
-                    <div class="truncate text-xs text-muted-foreground">{t(isProforma() ? 'invoicing.proformas.more-details.description' : 'invoicing.editor.more-details.description')}</div>
-                  </Show>
-                </div>
-                <div class={cn('i-tabler-chevron-down size-4 shrink-0 text-muted-foreground transition-transform', isMoreDetailsOpen() && 'rotate-180')} />
-              </button>
-              <Show when={isMoreDetailsOpen()}>
-                <div class="grid gap-4 pb-5 pt-1 sm:grid-cols-2">
-                  <FormField label={t('due-dates.schedule.method')}>
-                    <SimpleSelect
-                      triggerClass="h-10"
-                      value={paymentMethod() ?? ''}
-                      onChange={value => setPaymentMethod(value === '' ? null : value as PaymentMethod)}
-                      options={[{ value: '', label: t('due-dates.schedule.method.none') }, ...PAYMENT_METHODS.map(method => ({ value: method, label: t(PAYMENT_METHOD_LABEL_I18N_KEYS[method]) }))]}
-                    />
-                  </FormField>
-                  <Show when={!isProforma()}>
-                    <FormField label={t('invoicing.editor.series')}>
-                      <SimpleSelect
-                        triggerClass="h-10"
-                        value={seriesId()}
-                        onChange={(value) => {
-                          setSeriesId(value);
-                          setRequestedNumber(null);
-                          setRestartNumbering(false);
-                        }}
-                        options={[
-                          { value: '', label: t('invoicing.editor.series.default') },
-                          ...(seriesQuery.data?.series ?? []).map(series => ({ value: series.id, label: `${series.name} · ${series.prefix}` })),
-                        ]}
-                      />
-                    </FormField>
-                  </Show>
-                  <FormField label={t('invoicing.editor.sales-representative')}>
-                    <SimpleSelect
-                      triggerClass="h-10"
-                      value={salesRepresentativeId()}
-                      onChange={setSalesRepresentativeId}
-                      options={[
-                        { value: '', label: t('invoicing.editor.sales-representative.none') },
-                        ...salesRepresentatives().map(person => ({ value: person.id, label: person.name })),
-                      ]}
-                    />
-                  </FormField>
-                  <FormField label={t('invoicing.common.pdf-style')}>
-                    <SimpleSelect
-                      triggerClass="h-10"
-                      value={templateId()}
-                      onChange={value => setTemplateId(value as InvoiceTemplateId)}
-                      options={[
-                        { value: 'minimal', label: t('invoicing.common.pdf-style.minimal') },
-                        { value: 'classic', label: t('invoicing.common.pdf-style.classic') },
-                      ]}
-                    />
-                  </FormField>
-                  <FormField label={t('invoicing.editor.withholding')}>
-                    <SimpleSelect
-                      triggerClass="h-10"
-                      value={String(effectiveWithholdingRateBps())}
-                      onChange={value => setWithholdingRateBps(Number(value))}
-                      options={[...new Set([...WITHHOLDING_RATES_BPS, effectiveWithholdingRateBps()])].toSorted((a, b) => a - b).map(rateBps => ({
-                        value: String(rateBps),
-                        label: rateBps === 0 ? t('invoicing.editor.withholding.none') : `${rateBps / 100} %`,
-                      }))}
-                    />
-                  </FormField>
-                  <div class="sm:col-span-2">
-                    <SimpleCheckbox checked={equivalenceSurcharge()} onChange={setEquivalenceSurcharge} label={t('invoicing.editor.equivalence-surcharge')} />
-                    <p class="mt-1 pl-6 text-xs text-muted-foreground">{t('invoicing.editor.equivalence-surcharge.description')}</p>
-                  </div>
-                  <FormField label={t('invoicing.editor.notes')} class="sm:col-span-2">
-                    <TextArea value={notes()} placeholder={t('invoicing.editor.notes.placeholder')} onInput={event => setNotes(event.currentTarget.value)} />
-                  </FormField>
-                </div>
-              </Show>
-            </div>
-          </section>
-        </form>
-
-        {/* Preview */}
-        <aside class="mx-auto w-full min-w-0 max-w-[620px] lg:(sticky top-6 self-start max-w-[min(620px,calc((100dvh-10rem)*210/297))])">
-          <div class="mb-4 hidden items-center justify-end gap-2 md:flex">
-            <Button type="button" variant="ghost" size="sm" class="gap-1.5" disabled={!canSubmit()} title={canSubmit() ? undefined : t('invoicing.editor.preview.requirements')} isLoading={previewMutation.isPending} onClick={() => previewMutation.mutate()}>
-              <div class="i-tabler-eye size-4" />
-              {t('invoicing.editor.preview')}
-            </Button>
-            <Button type="button" size="sm" disabled={!canSubmit()} isLoading={mutation.isPending && !mutation.variables?.issue} onClick={startSave}>
-              {saveLabel()}
-            </Button>
-            <Show when={!isProforma()}>
-              <Button
-                type="button"
-                size="sm"
-                disabled={!canIssue()}
-                title={canIssue() ? undefined : t('invoicing.editor.issue-requirements')}
-                isLoading={mutation.isPending && mutation.variables?.issue}
-                onClick={() => mutation.mutate({ issue: true })}
-              >
-                {t('invoicing.editor.issue')}
-              </Button>
-            </Show>
-          </div>
-          <InvoicePreview
-            number={invoiceNumber() ?? t('invoicing.status.draft')}
-            issueDate={issueDate()}
-            dueDate={!isProforma() && hasDueDate() ? dueDate() : null}
-            isProforma={isProforma()}
-            currency={currency()}
-            items={items()}
-            withholdingRateBps={effectiveWithholdingRateBps()}
-            equivalenceSurcharge={equivalenceSurcharge()}
-            notes={notes()}
-            customer={selectedCustomer()}
-            profile={profileQuery.data?.profile}
-            branding={brandingQuery.data?.branding}
-          />
-        </aside>
-      </div>
+      <PaperDialog
+        open={isPaperOpen()}
+        onOpenChange={setIsPaperOpen}
+        title={editorTitle()}
+        actions={(
+          <Button type="button" variant="ghost" size="sm" class="gap-1.5" disabled={!canSubmit()} title={canSubmit() ? undefined : t('invoicing.editor.preview.requirements')} isLoading={previewMutation.isPending} onClick={() => previewMutation.mutate()}>
+            <div class="i-tabler-download size-4" />
+            {t('invoicing.editor.download-pdf')}
+          </Button>
+        )}
+      >
+        <InvoicePreview
+          number={invoiceNumber() ?? t('invoicing.status.draft')}
+          issueDate={issueDate()}
+          dueDate={!isProforma() && paymentRows().length === 0 && hasDueDate() ? dueDate() : null}
+          paymentRows={isProforma() ? [] : paymentRows()}
+          isProforma={isProforma()}
+          currency={currency()}
+          items={items()}
+          withholdingRateBps={effectiveWithholdingRateBps()}
+          equivalenceSurcharge={equivalenceSurcharge()}
+          notes={notes()}
+          customer={selectedCustomer()}
+          profile={profileQuery.data?.profile}
+          branding={brandingQuery.data?.branding}
+        />
+      </PaperDialog>
 
       <Dialog open={numberDialogOpen()} onOpenChange={setNumberDialogOpen}>
         <DialogContent class="max-w-md">
@@ -1037,6 +999,6 @@ export function CreateInvoicePage(props: { isProforma?: boolean }) {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </EditorPage>
   );
 }

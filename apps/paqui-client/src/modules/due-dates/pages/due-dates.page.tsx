@@ -19,9 +19,10 @@ import { TableToolbar } from '@/modules/ui/components/table-toolbar';
 import { TextField } from '@/modules/ui/components/textfield';
 import { getOrganizationRouteChildHref, getOrganizationRouteHref } from '@/modules/ui/navigation/organization-navigation';
 import { useLinkWithReturn } from '@/modules/ui/navigation/return-to';
-import { DUE_DATE_BUCKET_LABEL_I18N_KEYS, DUE_DATE_BUCKETS, INSTALMENT_STATUS_BADGE_CLASSES, INSTALMENT_STATUS_LABEL_I18N_KEYS, INSTALMENT_STATUSES, PAYMENT_METHOD_LABEL_I18N_KEYS, PAYMENT_METHODS } from '../due-dates.constants';
+import { DUE_DATE_BUCKET_LABEL_I18N_KEYS, DUE_DATE_BUCKETS, INSTALMENT_STATUS_BADGE_CLASSES, INSTALMENT_STATUS_LABEL_I18N_KEYS, INSTALMENT_STATUSES, PAYMENT_METHODS } from '../due-dates.constants';
 import { getDaysUntil, getDueDateBucket, summarizeDueDates } from '../due-dates.models';
 import { fetchDueDates, fetchDueDateSettings, getDueDateSettingsQueryKey, getDueDatesQueryKey, setInstalmentStatus, updateDueDateSettings } from '../due-dates.services';
+import { getPaymentMethodLabel } from '../payment-methods';
 
 const DEFAULT_STATUS_FILTER: ActiveFilter = { fieldId: 'status', value: ['pending', 'returned'] };
 
@@ -68,7 +69,7 @@ export function DueDatesPage() {
       type: 'multi-select',
       label: t('due-dates.table.method'),
       icon: 'i-tabler-credit-card',
-      options: [...PAYMENT_METHODS.map(method => ({ value: method, label: t(PAYMENT_METHOD_LABEL_I18N_KEYS[method]) })), { value: 'none', label: t('due-dates.schedule.method.none') }],
+      options: [...new Set([...PAYMENT_METHODS, ...ofDirection().flatMap(instalment => instalment.paymentMethod ?? [])])].map(method => ({ value: method, label: getPaymentMethodLabel({ method, t }) })).concat({ value: 'none', label: t('due-dates.schedule.method.none') }),
     },
     {
       id: 'status',
@@ -271,7 +272,7 @@ export function DueDatesPage() {
                     </Show>
                   </div>
                 </CatalogCell>
-                <CatalogCell class="text-muted-foreground">{instalment.paymentMethod ? t(PAYMENT_METHOD_LABEL_I18N_KEYS[instalment.paymentMethod]) : '—'}</CatalogCell>
+                <CatalogCell class="text-muted-foreground">{instalment.paymentMethod ? getPaymentMethodLabel({ method: instalment.paymentMethod, t }) : '—'}</CatalogCell>
                 <CatalogCell class="text-right font-medium tabular-nums">{money(instalment.amountMinor, instalment.currency)}</CatalogCell>
                 <CatalogCell>
                   <span class={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', INSTALMENT_STATUS_BADGE_CLASSES[instalment.status])}>{t(INSTALMENT_STATUS_LABEL_I18N_KEYS[instalment.status])}</span>

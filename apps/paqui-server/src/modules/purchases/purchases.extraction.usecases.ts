@@ -11,6 +11,7 @@ import { createContactsRepository } from '../contacts/contacts.repository';
 import { createDocumentNotFoundError } from '../documents/documents.errors';
 import { extractDocumentText } from '../documents/documents.services';
 import { documentsTable } from '../documents/documents.table';
+import { getTermsDays } from '../due-dates/due-dates.models';
 import { invoicingProfilesTable } from '../invoicing/invoicing.tables';
 import { organizationsTable } from '../organizations/organizations.table';
 import { collectStreamToFile } from '../shared/streams/stream.convertion';
@@ -172,7 +173,7 @@ export async function extractPurchaseInvoiceFromDocument({
   return {
     schemaVersion: INVOICE_EXTRACTION_SCHEMA_VERSION,
     direction,
-    draft: toPurchaseInvoiceDraft({ extraction, supplierId: supplier.status === 'matched' && supplier.hasSupplierRole ? supplier.contactId : null, documentId, contactTermsDays: matchedContact?.paymentTermsDays ?? null }),
+    draft: toPurchaseInvoiceDraft({ extraction, supplierId: supplier.status === 'matched' && supplier.hasSupplierRole ? supplier.contactId : null, documentId, contactTermsDays: matchedContact ? getTermsDays(matchedContact) : [] }),
     // Shown to the user: the contact to use (adding it the supplier role if needed), similar ones, or the data to create one
     counterparty: { ...counterparty, ...supplier },
     // Both sides as read, for the screen to say who issued the paper and to switch sides when the direction is unknown

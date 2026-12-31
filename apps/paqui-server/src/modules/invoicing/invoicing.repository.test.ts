@@ -15,6 +15,32 @@ import { invoiceEventsTable, invoiceSeriesTable, verifactuRecordsTable } from '.
 import { createVerifactuRepository } from './verifactu.repository';
 
 describe('invoicing repository', () => {
+  test('keeps invoice VAT unchanged when a receipt is allocated and preserves it when reopened', async () => {
+    const { db } = await createTestDatabase();
+    const repository = createInvoicingRepository({ db });
+    const args = { organizationId: 'organization-1', userId: 'user-1' };
+    const { contact } = await createContactsRepository({ db }).createContact({ organizationId: args.organizationId, contact: createTestContactInput({ name: 'Customer', isCustomer: true }) });
+    const draft = invoiceDraftSchema.parse({ customerId: contact.id, issueDate: new Date('2026-12-10'), items: [{ description: 'Sofás', quantityMillis: 20_000, unitPriceMinor: 50_000, taxRateBps: 2_100 }], instalments: [
+      { dueDate: '2026-12-09', amountMinor: 390_000, status: 'paid', paidAt: '2026-12-09' },
+      { dueDate: '2027-01-10', amountMinor: 820_000, status: 'pending' },
+    ] });
+    const { invoice } = await repository.createInvoice({ ...args, draft });
+    expect(invoice).toMatchObject({ subtotalMinor: 1_000_000, taxMinor: 210_000, totalMinor: 1_210_000 });
+    const reopened = await repository.getInvoice({ ...args, invoiceId: invoice!.id });
+    expect(reopened.invoice!.instalments).toHaveLength(2);
+    expect(reopened.invoice!.instalments[0]).toMatchObject({ status: 'paid', amountMinor: 390_000, paidAt: new Date('2026-12-09') });
+    const updated = await repository.updateInvoice({ ...args, invoiceId: invoice!.id, draft });
+    expect(updated.invoice!.instalments[0]).toMatchObject({ status: 'paid', amountMinor: 390_000, paidAt: new Date('2026-12-09') });
+    await expect(repository.updateInvoice({ ...args, invoiceId: invoice!.id, draft: { ...draft, instalments: [{ dueDate: new Date('2027-01-10'), amountMinor: 1 }] } })).rejects.toThrow('Payment amounts');
+    expect((await repository.getInvoice({ ...args, invoiceId: invoice!.id })).invoice!.instalments).toHaveLength(2);
+    await repository.upsertFiscalProfile({ ...args, profile: fiscalProfileSchema.parse({ legalName: 'Paqui SL' }) });
+    await repository.updateInvoice({ ...args, invoiceId: invoice!.id, draft: { ...draft, instalments: [{ dueDate: new Date('2026-12-09'), paidAt: new Date('2026-12-09'), amountMinor: 1_210_000, status: 'paid' }] } });
+    await repository.reserveInvoiceNumber({ ...args, invoiceId: invoice!.id });
+    const { document } = await createDocumentsRepository({ db }).saveOrganizationDocument({ organizationId: args.organizationId, createdBy: args.userId, name: 'receipt.pdf', originalName: 'receipt.pdf', originalStorageKey: 'invoices/receipt.pdf', originalSha256Hash: 'receipt-hash', mimeType: 'application/pdf' });
+    const issued = await repository.finalizeInvoice({ ...args, invoiceId: invoice!.id, documentId: document.id });
+    expect(issued.invoice).toMatchObject({ status: 'paid', totalMinor: 1_210_000, paidAt: new Date('2026-12-09') });
+  });
+
   test('persists and issues an invoice deducting six sofas as an advance', async () => {
     const { db } = await createTestDatabase();
     const repository = createInvoicingRepository({ db });

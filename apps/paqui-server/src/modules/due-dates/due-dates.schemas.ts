@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { DUE_DATE_DIRECTIONS, INSTALMENT_STATUSES, MAX_INSTALMENTS_PER_INVOICE, PAYMENT_METHODS } from './due-dates.constants';
+import { DUE_DATE_DIRECTIONS, INSTALMENT_STATUSES, MAX_INSTALMENTS_PER_INVOICE, MAX_PAYMENT_METHOD_LENGTH } from './due-dates.constants';
 
-export const paymentMethodSchema = z.enum(PAYMENT_METHODS);
+// A code of PAYMENT_METHODS or free text
+export const paymentMethodSchema = z.string().trim().min(1).max(MAX_PAYMENT_METHOD_LENGTH);
 
 // The due dates of an invoice as typed (or reviewed) by the user; none means "compute it" (see computeInstalments)
 export const instalmentsInputSchema = z.array(z.object({

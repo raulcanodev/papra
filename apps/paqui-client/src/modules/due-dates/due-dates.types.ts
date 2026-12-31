@@ -1,7 +1,10 @@
 import type { EntityIconColor } from '../ui/components/entity-icon.constants';
 
-/** How an invoice is paid or collected, the same list for every country and sector */
-export type PaymentMethod = 'transfer' | 'direct_debit' | 'promissory_note' | 'card' | 'cash' | 'other';
+/** The ways to pay the app knows, the same list for every country and sector */
+export type KnownPaymentMethod = 'transfer' | 'direct_debit' | 'promissory_note' | 'card' | 'cash' | 'other';
+
+/** How an invoice is paid or collected: a known way, or the words of the user when theirs is not in the list */
+export type PaymentMethod = string;
 
 /** returned: the charge bounced (a direct debit refused for lack of funds...), the amount is owed again */
 export type InstalmentStatus = 'pending' | 'paid' | 'returned';

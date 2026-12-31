@@ -1,6 +1,7 @@
 import type { ToolConfirmation } from '../ai-assistant.services';
 import type { TranslationKeys } from '@/modules/i18n/locales.types';
 import { createSignal, For, Show } from 'solid-js';
+import { getPaymentMethodLabel } from '@/modules/due-dates/payment-methods';
 import { getClassificationLabelKey } from '@/modules/finances/finances-labels';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { cn } from '@/modules/shared/style/cn';
@@ -83,6 +84,10 @@ const FIELD_LABEL_KEYS: Record<string, TranslationKeys> = {
   country: 'ai-assistant.field.country',
   currency: 'ai-assistant.field.currency',
   paymentTermsDays: 'ai-assistant.field.payment-terms',
+  laterPaymentTermsDays: 'ai-assistant.field.later-payment-terms',
+  paymentDays: 'contacts.form.payment-days',
+  paymentMethod: 'due-dates.schedule.method',
+  useCustomerTerms: 'ai-assistant.field.use-customer-terms',
   notes: 'ai-assistant.field.notes',
   number: 'ai-assistant.field.number',
   issueDate: 'ai-assistant.field.issue-date',
@@ -175,6 +180,12 @@ function formatValue({ key, value, args, t, locale }: { key: string; value: unkn
   }
   if (key === 'paymentTermsDays' && typeof value === 'number') {
     return t('ai-assistant.approval.days', { count: value });
+  }
+  if ((key === 'laterPaymentTermsDays' || key === 'paymentDays') && Array.isArray(value)) {
+    return value.length === 0 ? undefined : value.join(key === 'paymentDays' ? ', ' : '/');
+  }
+  if (key === 'paymentMethod' && typeof value === 'string') {
+    return getPaymentMethodLabel({ method: value, t });
   }
   if ((key === 'unitPrice') && typeof value === 'number') {
     return formatMoney({ amount: value, currency, locale });

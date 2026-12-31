@@ -5,7 +5,7 @@ import { createMutation, useQuery } from '@tanstack/solid-query';
 import { createEffect, createMemo, createSignal, For, Index, on, Show } from 'solid-js';
 import { emptyContact } from '@/modules/contacts/components/contact-form';
 import { createContact, fetchContacts, getContactsQueryKey } from '@/modules/contacts/contacts.services';
-import { DocumentSidePreview } from '@/modules/documents/components/document-side-preview';
+import { DocumentPaperPanel } from '@/modules/documents/components/document-paper-panel';
 import { fetchDocument } from '@/modules/documents/documents.services';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { FormField } from '@/modules/invoicing/components/catalog-page';
@@ -20,7 +20,8 @@ import { useUnsavedChangesGuard } from '@/modules/shared/unsaved-changes';
 import { Button } from '@/modules/ui/components/button';
 import { DecimalField } from '@/modules/ui/components/decimal-field';
 import { EditorBar } from '@/modules/ui/components/editor-bar';
-import { PageSection, PageSections } from '@/modules/ui/components/page-section';
+import { EDITOR_FIELDS_CLASS, EDITOR_STACKED_ONLY_CLASS, EditorFoldedSection, EditorPage, EditorSection, EditorSummaryRow, EditorSummaryTotal } from '@/modules/ui/components/editor-layout';
+import { AddLineButton, LINE_FIELD_CLASS, LineCell, LinesHeader } from '@/modules/ui/components/editor-lines';
 import { SimpleSelect } from '@/modules/ui/components/simple-select';
 import { createToast } from '@/modules/ui/components/sonner';
 import { TextArea } from '@/modules/ui/components/textarea';
@@ -31,13 +32,15 @@ import { createDeliveryNote, deleteDeliveryNote, fetchDeliveryNote, getDeliveryN
 // A line of the editor: what is saved, plus how the reading matched it (shown until the user picks the product)
 type EditorLine = DeliveryNoteItemInput & { reading?: Pick<DeliveryNoteReadingLine, 'matchedBy' | 'confidence' | 'alternativeProductIds'> };
 
+const LINE_COLUMNS_CLASS = 'grid-cols-[minmax(0,1fr)_6rem_2.25rem]';
+
 const today = () => new Date().toISOString().slice(0, 10);
 const emptyLine = (): EditorLine => ({ productId: null, writtenText: null, description: '', quantityMillis: 1_000 });
 
 // A delivery note is filled in seconds: the customer, the products and how many. No prices (they come from the
 // customer price list when invoiced), and an empty number is assigned on save.
 export function DeliveryNoteEditorPage() {
-  const { t } = useI18n();
+  const { t, getLocale } = useI18n();
   const { getErrorMessage } = useI18nApiErrors();
   const { confirm } = useConfirmModal();
   const params = useParams();
@@ -253,49 +256,57 @@ export function DeliveryNoteEditorPage() {
     return read && read.customer.contactId === null && customerId() === '' && read.customer.name !== null && read.customer.name.trim() !== '' ? read.customer.name.trim() : null;
   };
 
-  return (
-    <main class="page">
-      {leaveGuard.elements}
-      <EditorBar
-        backHref={listHref()}
-        backLabel={t('delivery-notes.editor.back')}
-        title={isEditing() && number() !== null ? t('delivery-notes.editor.edit-title', { number: number()! }) : t('delivery-notes.editor.new-title')}
-        meta={queue().length > 0 && <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t('delivery-notes.editor.queue', { count: queue().length })}</span>}
-        secondaryActions={[
-          ...(isEditing() && !isInvoiced()
-            ? [{
-                label: t('delivery-notes.editor.delete.confirm'),
-                icon: 'i-tabler-trash',
-                isDestructive: true,
-                isLoading: deleteMutation.isPending,
-                onSelect: async () => {
-                  if (await confirm({ title: t('delivery-notes.editor.delete.title'), message: t('delivery-notes.editor.delete.message'), confirmButton: { text: t('delivery-notes.editor.delete.confirm'), variant: 'destructive' } })) {
-                    deleteMutation.mutate();
-                  }
-                },
-              }]
-            : []),
-          ...(queue().length > 0 ? [{ label: t('delivery-notes.editor.skip'), icon: 'i-tabler-player-skip-forward', onSelect: goToNext }] : []),
-          // A phone has room for one button: saving without printing goes in the menu there
-          ...(!isInvoiced() ? [{ label: queue().length > 0 ? t('delivery-notes.editor.save-and-next') : t('delivery-notes.editor.save'), icon: 'i-tabler-device-floppy', disabled: !canSave(), isLoading: saveMutation.isPending && saveMutation.variables?.printTarget === null, onSelect: () => save({ print: false }), isMobileOnly: true }] : []),
-        ]}
-        actions={(
-          <>
-            <Show when={!isInvoiced()}>
-              <Button variant="outline" class="hidden md:inline-flex" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget === null} onClick={() => save({ print: false })}>
-                {queue().length > 0 ? t('delivery-notes.editor.save-and-next') : t('delivery-notes.editor.save')}
-              </Button>
-            </Show>
-            <Button class="gap-1.5" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget !== null} onClick={() => save({ print: true })}>
-              <div class="i-tabler-printer size-4" />
-              {isInvoiced() ? t('delivery-notes.editor.print') : t('delivery-notes.editor.save-and-print')}
-            </Button>
-          </>
-        )}
-      />
+  const saveLabel = () => (queue().length > 0 ? t('delivery-notes.editor.save-and-next') : t('delivery-notes.editor.save'));
+  const printLabel = () => (isInvoiced() ? t('delivery-notes.editor.print') : t('delivery-notes.editor.save-and-print'));
+  const filledLinesCount = () => items().filter(item => item.description.trim() !== '').length;
+  const formatDate = (value: string) => (value === '' ? '—' : new Date(`${value}T00:00:00`).toLocaleDateString(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' }));
 
-      <div class={cn('grid gap-6', documentId() && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]')}>
-        <div class="flex min-w-0 max-w-2xl flex-col gap-4">
+  return (
+    <EditorPage
+      hasPaper={documentId() !== null}
+      bar={(
+        <EditorBar
+          backHref={listHref()}
+          backLabel={t('delivery-notes.editor.back')}
+          class={cn(((isEditing() && !isInvoiced()) || queue().length > 0) && '@[760px]:-mr-4!')}
+          title={isEditing() && number() !== null ? t('delivery-notes.editor.edit-title', { number: number()! }) : t('delivery-notes.editor.new-title')}
+          meta={queue().length > 0 && <span class="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{t('delivery-notes.editor.queue', { count: queue().length })}</span>}
+          secondaryActions={[
+            ...(isEditing() && !isInvoiced()
+              ? [{
+                  label: t('delivery-notes.editor.delete.confirm'),
+                  icon: 'i-tabler-trash',
+                  isDestructive: true,
+                  isLoading: deleteMutation.isPending,
+                  onSelect: async () => {
+                    if (await confirm({ title: t('delivery-notes.editor.delete.title'), message: t('delivery-notes.editor.delete.message'), confirmButton: { text: t('delivery-notes.editor.delete.confirm'), variant: 'destructive' } })) {
+                      deleteMutation.mutate();
+                    }
+                  },
+                }]
+              : []),
+            ...(queue().length > 0 ? [{ label: t('delivery-notes.editor.skip'), icon: 'i-tabler-player-skip-forward', onSelect: goToNext }] : []),
+            // A phone has room for one button: saving without printing goes in the menu there
+            ...(!isInvoiced() ? [{ label: saveLabel(), icon: 'i-tabler-device-floppy', disabled: !canSave(), isLoading: saveMutation.isPending && saveMutation.variables?.printTarget === null, onSelect: () => save({ print: false }), isMobileOnly: true }] : []),
+          ]}
+          actions={(
+            // With the summary under the form, its buttons are far: the bar has them too
+            <div class={cn('flex items-center gap-2', EDITOR_STACKED_ONLY_CLASS)}>
+              <Show when={!isInvoiced()}>
+                <Button variant="outline" class="hidden md:inline-flex" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget === null} onClick={() => save({ print: false })}>
+                  {saveLabel()}
+                </Button>
+              </Show>
+              <Button class="gap-1.5" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget !== null} onClick={() => save({ print: true })}>
+                <div class="i-tabler-printer size-4" />
+                {printLabel()}
+              </Button>
+            </div>
+          )}
+        />
+      )}
+      notices={(
+        <>
           <Show when={readingQuery.isFetching}>
             <div class="flex items-center gap-3 rounded-xl border bg-muted/40 p-4 text-sm">
               <div class="i-tabler-loader-2 size-5 animate-spin text-muted-foreground" />
@@ -346,156 +357,156 @@ export function DeliveryNoteEditorPage() {
               </ul>
             </div>
           </Show>
+        </>
+      )}
+      summary={(
+        <div class="flex flex-col gap-6">
+          <div>
+            <EditorSummaryTotal label={t('delivery-notes.editor.products')} value={String(filledLinesCount())} />
+            <div class="mt-4 flex flex-col gap-1.5">
+              <EditorSummaryRow label={t('delivery-notes.editor.customer')} value={customers().find(({ id }) => id === customerId())?.name ?? '—'} />
+              <EditorSummaryRow label={t('delivery-notes.editor.date')} value={formatDate(date())} />
+            </div>
+          </div>
+          <Show when={documentQuery.data?.document}>
+            {getDocument => <DocumentPaperPanel document={getDocument()} />}
+          </Show>
+        </div>
+      )}
+      actions={(
+        <>
+          <Button class="gap-1.5" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget !== null} onClick={() => save({ print: true })}>
+            <div class="i-tabler-printer size-4" />
+            {printLabel()}
+          </Button>
+          <Show when={!isInvoiced()}>
+            <Button variant="outline" disabled={!canSave()} isLoading={saveMutation.isPending && saveMutation.variables?.printTarget === null} onClick={() => save({ print: false })}>
+              {saveLabel()}
+            </Button>
+          </Show>
+        </>
+      )}
+    >
+      <fieldset disabled={isInvoiced()} class="flex min-w-0 flex-col divide-y">
+        <EditorSection title={t('delivery-notes.editor.customer')}>
+          <SimpleSelect
+            aria-label={t('delivery-notes.editor.customer')}
+            triggerClass="h-10 w-full"
+            value={customerId()}
+            onChange={setCustomerId}
+            disabled={isInvoiced()}
+            options={[{ value: '', label: t('delivery-notes.editor.customer.placeholder') }, ...customers().map(contact => ({ value: contact.id, label: contact.name }))]}
+          />
+          <Show when={customerId() === '' && ((reading()?.customer.candidates.length ?? 0) > 0 || unknownCustomerName())}>
+            <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              <Show when={reading()?.customer.name}>
+                {name => <span class="text-muted-foreground">{t('delivery-notes.editor.customer.read', { name: name() })}</span>}
+              </Show>
+              <For each={reading()?.customer.candidates}>
+                {candidate => (
+                  <Button size="sm" variant="outline" class="h-7 rounded-full" onClick={() => setCustomerId(candidate.contactId)}>{candidate.name}</Button>
+                )}
+              </For>
+              <Show when={unknownCustomerName()}>
+                {name => (
+                  <Button size="sm" variant="secondary" class="h-7 gap-1 rounded-full" isLoading={createCustomerMutation.isPending} onClick={() => createCustomerMutation.mutate(name())}>
+                    <div class="i-tabler-user-plus size-3.5" />
+                    {t('delivery-notes.editor.customer.create', { name: name() })}
+                  </Button>
+                )}
+              </Show>
+            </div>
+          </Show>
+        </EditorSection>
 
-          <fieldset disabled={isInvoiced()} class="min-w-0">
-            <PageSections>
-              <PageSection>
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <FormField class="sm:col-span-2" label={t('delivery-notes.editor.customer')}>
-                    <SimpleSelect
-                      triggerClass="h-11"
-                      value={customerId()}
-                      onChange={setCustomerId}
-                      disabled={isInvoiced()}
-                      options={[{ value: '', label: t('delivery-notes.editor.customer.placeholder') }, ...customers().map(contact => ({ value: contact.id, label: contact.name }))]}
-                    />
-                  </FormField>
-                  <FormField label={t('delivery-notes.editor.number')}>
-                    <TextField
-                      class="h-11"
-                      value={number() ?? ''}
-                      maxLength={60}
-                      placeholder={isEditing() ? deliveryNote()?.number ?? '' : t('delivery-notes.editor.number.placeholder')}
-                      onInput={event => setNumber(event.currentTarget.value || null)}
-                    />
-                  </FormField>
-                  <FormField label={t('delivery-notes.editor.date')}>
-                    <TextField class="h-11" type="date" value={date()} onInput={event => setDate(event.currentTarget.value)} />
-                  </FormField>
-                </div>
+        <EditorSection title={t('delivery-notes.editor.document')}>
+          <div class={EDITOR_FIELDS_CLASS}>
+            <FormField label={t('delivery-notes.editor.number')}>
+              <TextField
+                class="h-10"
+                value={number() ?? ''}
+                maxLength={60}
+                placeholder={isEditing() ? deliveryNote()?.number ?? '' : t('delivery-notes.editor.number.placeholder')}
+                onInput={event => setNumber(event.currentTarget.value || null)}
+              />
+            </FormField>
+            <FormField label={t('delivery-notes.editor.date')}>
+              <TextField class="h-10" type="date" value={date()} onInput={event => setDate(event.currentTarget.value)} />
+            </FormField>
+          </div>
+        </EditorSection>
 
-                <Show when={customerId() === '' && ((reading()?.customer.candidates.length ?? 0) > 0 || unknownCustomerName())}>
-                  <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                    <Show when={reading()?.customer.name}>
-                      {name => <span class="text-muted-foreground">{t('delivery-notes.editor.customer.read', { name: name() })}</span>}
-                    </Show>
-                    <For each={reading()?.customer.candidates}>
-                      {candidate => (
-                        <Button size="sm" variant="outline" class="h-7 rounded-full" onClick={() => setCustomerId(candidate.contactId)}>{candidate.name}</Button>
-                      )}
-                    </For>
-                    <Show when={unknownCustomerName()}>
-                      {name => (
-                        <Button size="sm" variant="secondary" class="h-7 gap-1 rounded-full" isLoading={createCustomerMutation.isPending} onClick={() => createCustomerMutation.mutate(name())}>
-                          <div class="i-tabler-user-plus size-3.5" />
-                          {t('delivery-notes.editor.customer.create', { name: name() })}
-                        </Button>
-                      )}
+        <EditorSection title={t('delivery-notes.editor.products')}>
+          <LinesHeader class={LINE_COLUMNS_CLASS} columns={[{ label: t('delivery-notes.editor.line.product') }, { label: t('delivery-notes.editor.line.quantity'), isNumber: true }]} />
+          <div class="divide-y border-b">
+            <Index each={items()}>
+              {(item, index) => {
+                const needsReview = () => item().reading !== undefined && (item().productId === null || item().reading!.confidence === 'low');
+                const alternatives = () => (item().reading?.alternativeProductIds ?? []).map(id => productsById().get(id)).filter(product => product !== undefined);
+
+                return (
+                  <div class={cn('py-3 first:pt-0 @[500px]:(py-1 first:pt-1)', needsReview() && 'bg-amber-500/6')}>
+                    <div class={cn('grid items-end gap-2 @[500px]:(items-center gap-1)', LINE_COLUMNS_CLASS)}>
+                      <LineCell label={t('delivery-notes.editor.line.product')}>
+                        <ProductSelector
+                          isLineField
+                          products={products()}
+                          selectedProductId={item().productId}
+                          ariaLabel={t('delivery-notes.editor.line.product')}
+                          placeholder={t('delivery-notes.editor.line.product.placeholder')}
+                          value={item().description}
+                          onChange={(name, product) => applyProduct(index, name, product)}
+                          onCreate={createLineProduct}
+                        />
+                      </LineCell>
+                      <LineCell label={t('delivery-notes.editor.line.quantity')} isNumber>
+                        <DecimalField class={cn(LINE_FIELD_CLASS, 'text-right font-medium tabular-nums')} maxDecimals={3} aria-label={t('delivery-notes.editor.line.quantity')} value={item().quantityMillis / 1_000} onValueChange={value => updateItem(index, { quantityMillis: Math.round(value * 1_000) })} />
+                      </LineCell>
+                      <Button type="button" variant="ghost" size="icon" class="mb-1 size-8 text-muted-foreground hover:text-red-600 @[500px]:mb-0" aria-label={t('delivery-notes.editor.line.remove')} disabled={items().length === 1} onClick={() => setItems(current => current.filter((_, itemIndex) => itemIndex !== index))}>
+                        <div class="i-tabler-trash size-4" />
+                      </Button>
+                    </div>
+
+                    <Show when={item().reading}>
+                      <div class="flex flex-wrap items-center gap-1.5 pb-1 pt-1.5 text-xs text-muted-foreground @[500px]:(px-2 pt-0.5)">
+                        <div class="i-tabler-writing size-3.5" />
+                        <span class="italic">{`«${item().writtenText ?? ''}»`}</span>
+                        <Show when={item().reading?.matchedBy === 'memory'}>
+                          <span class="rounded-full bg-emerald-500/12 px-1.5 py-px font-medium text-emerald-700 dark:text-emerald-300">{t('delivery-notes.editor.line.remembered')}</span>
+                        </Show>
+                        <Show when={needsReview()}>
+                          <span class="rounded-full bg-amber-500/15 px-1.5 py-px font-medium text-amber-700 dark:text-amber-300">{item().productId === null ? t('delivery-notes.editor.line.unmatched') : t('delivery-notes.editor.line.unsure')}</span>
+                        </Show>
+                        <Show when={alternatives().length > 0}>
+                          <span>{t('delivery-notes.editor.line.alternatives')}</span>
+                          <For each={alternatives()}>
+                            {product => (
+                              <Button type="button" size="sm" variant="outline" class="h-6 rounded-full px-2 text-xs" onClick={() => pickProduct(index, product)}>{product.name}</Button>
+                            )}
+                          </For>
+                        </Show>
+                        <Show when={needsReview() && item().productId !== null}>
+                          <Button type="button" size="sm" variant="ghost" class="h-6 gap-1 rounded-full px-2 text-xs" onClick={() => pickProduct(index, productsById().get(item().productId!)!)}>
+                            <div class="i-tabler-check size-3.5" />
+                            {t('delivery-notes.editor.line.confirm')}
+                          </Button>
+                        </Show>
+                      </div>
                     </Show>
                   </div>
-                </Show>
-              </PageSection>
+                );
+              }}
+            </Index>
+          </div>
+          <AddLineButton label={t('delivery-notes.editor.line.add')} onClick={() => setItems(current => [...current, emptyLine()])} />
+        </EditorSection>
 
-              <PageSection>
-                <div class="mb-2 grid grid-cols-[minmax(0,1fr)_6rem_2rem] gap-2 text-xs font-medium text-muted-foreground">
-                  <span>{t('delivery-notes.editor.line.product')}</span>
-                  <span class="text-right">{t('delivery-notes.editor.line.quantity')}</span>
-                </div>
-                <div class="flex flex-col gap-2">
-                  <Index each={items()}>
-                    {(item, index) => {
-                      const needsReview = () => item().reading !== undefined && (item().productId === null || item().reading!.confidence === 'low');
-                      const alternatives = () => (item().reading?.alternativeProductIds ?? []).map(id => productsById().get(id)).filter(product => product !== undefined);
+        <EditorFoldedSection title={t('delivery-notes.editor.notes')} isOpen={isNotesOpen()} onOpenChange={setIsNotesOpen}>
+          <TextArea aria-label={t('delivery-notes.editor.notes')} value={notes()} onInput={event => setNotes(event.currentTarget.value)} />
+        </EditorFoldedSection>
+      </fieldset>
 
-                      return (
-                        <div class={cn('flex flex-col gap-1.5', needsReview() && '-mx-2 rounded-lg bg-amber-500/6 px-2 py-2')}>
-                          <div class="grid grid-cols-[minmax(0,1fr)_6rem_2rem] items-center gap-2">
-                            <ProductSelector
-                              class="[&_input]:h-11"
-                              products={products()}
-                              selectedProductId={item().productId}
-                              ariaLabel={t('delivery-notes.editor.line.product')}
-                              placeholder={t('delivery-notes.editor.line.product.placeholder')}
-                              value={item().description}
-                              onChange={(name, product) => applyProduct(index, name, product)}
-                              onCreate={createLineProduct}
-                            />
-                            <DecimalField class="h-11 text-base font-medium" maxDecimals={3} aria-label={t('delivery-notes.editor.line.quantity')} value={item().quantityMillis / 1_000} onValueChange={value => updateItem(index, { quantityMillis: Math.round(value * 1_000) })} />
-                            <Button type="button" variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label={t('delivery-notes.editor.line.remove')} disabled={items().length === 1} onClick={() => setItems(current => current.filter((_, itemIndex) => itemIndex !== index))}>
-                              <div class="i-tabler-x size-4" />
-                            </Button>
-                          </div>
-
-                          <Show when={item().reading}>
-                            <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                              <div class="i-tabler-writing size-3.5" />
-                              <span class="italic">{`«${item().writtenText ?? ''}»`}</span>
-                              <Show when={item().reading?.matchedBy === 'memory'}>
-                                <span class="rounded-full bg-emerald-500/12 px-1.5 py-px font-medium text-emerald-700 dark:text-emerald-300">{t('delivery-notes.editor.line.remembered')}</span>
-                              </Show>
-                              <Show when={needsReview()}>
-                                <span class="rounded-full bg-amber-500/15 px-1.5 py-px font-medium text-amber-700 dark:text-amber-300">{item().productId === null ? t('delivery-notes.editor.line.unmatched') : t('delivery-notes.editor.line.unsure')}</span>
-                              </Show>
-                              <Show when={alternatives().length > 0}>
-                                <span>{t('delivery-notes.editor.line.alternatives')}</span>
-                                <For each={alternatives()}>
-                                  {product => (
-                                    <Button type="button" size="sm" variant="outline" class="h-6 rounded-full px-2 text-xs" onClick={() => pickProduct(index, product)}>{product.name}</Button>
-                                  )}
-                                </For>
-                              </Show>
-                              <Show when={needsReview() && item().productId !== null}>
-                                <Button type="button" size="sm" variant="ghost" class="h-6 gap-1 rounded-full px-2 text-xs" onClick={() => pickProduct(index, productsById().get(item().productId!)!)}>
-                                  <div class="i-tabler-check size-3.5" />
-                                  {t('delivery-notes.editor.line.confirm')}
-                                </Button>
-                              </Show>
-                            </div>
-                          </Show>
-                        </div>
-                      );
-                    }}
-                  </Index>
-                </div>
-
-                <button
-                  type="button"
-                  class="mt-3 flex items-center gap-1.5 py-1 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-                  onClick={() => setItems(current => [...current, emptyLine()])}
-                >
-                  <div class="i-tabler-plus size-4" />
-                  {t('delivery-notes.editor.line.add')}
-                </button>
-                <div class="mt-4" />
-                <Show
-                  when={isNotesOpen()}
-                  fallback={(
-                    <button type="button" class="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground" onClick={() => setIsNotesOpen(true)}>
-                      <div class="i-tabler-note size-4" />
-                      {t('delivery-notes.editor.notes.add')}
-                    </button>
-                  )}
-                >
-                  <FormField label={t('delivery-notes.editor.notes')}>
-                    <TextArea value={notes()} onInput={event => setNotes(event.currentTarget.value)} />
-                  </FormField>
-                </Show>
-              </PageSection>
-            </PageSections>
-          </fieldset>
-        </div>
-
-        <Show when={documentQuery.data?.document}>
-          {getDocument => (
-            <aside class="min-w-0 lg:sticky lg:top-6 lg:self-start">
-              {/* As tall as the paper, scrolled within the screen when it is longer */}
-              <div class="max-h-[calc(100dvh-9rem)] overflow-auto rounded-xl border bg-card">
-                <DocumentSidePreview document={getDocument()} />
-              </div>
-            </aside>
-          )}
-        </Show>
-      </div>
-    </main>
+      {leaveGuard.elements}
+    </EditorPage>
   );
 }

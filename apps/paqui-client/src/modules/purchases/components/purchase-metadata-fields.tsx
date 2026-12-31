@@ -10,19 +10,11 @@ export function PurchaseMetadataFields(props: { value: PurchaseMetadataEntry[]; 
   const update = (index: number, changes: Partial<PurchaseMetadataEntry>) => props.onChange(props.value.map((entry, entryIndex) => (entryIndex === index ? { ...entry, ...changes } : entry)));
 
   return (
-    <section class="border-t pt-6">
-      <div class="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <h2 class="font-medium">{t('purchases.editor.metadata')}</h2>
-          <p class="text-sm text-muted-foreground">{t('purchases.editor.metadata.description')}</p>
-        </div>
-        <Button variant="outline" size="sm" class="shrink-0 gap-1.5" onClick={() => props.onChange([...props.value, { label: '', value: '' }])}>
-          <div class="i-tabler-plus size-4" />
-          {t('purchases.editor.metadata.add')}
-        </Button>
-      </div>
+    <div>
+      <h3 class="text-sm font-medium">{t('purchases.editor.metadata')}</h3>
+      <p class="mb-3 mt-0.5 text-sm text-muted-foreground">{props.value.length > 0 ? t('purchases.editor.metadata.description') : t('purchases.editor.metadata.empty')}</p>
 
-      <Show when={props.value.length > 0} fallback={<p class="text-sm text-muted-foreground">{t('purchases.editor.metadata.empty')}</p>}>
+      <Show when={props.value.length > 0}>
         <div class="flex flex-col gap-2">
           <Index each={props.value}>
             {(entry, index) => (
@@ -37,6 +29,10 @@ export function PurchaseMetadataFields(props: { value: PurchaseMetadataEntry[]; 
           </Index>
         </div>
       </Show>
-    </section>
+      <button type="button" class="flex items-center gap-1.5 py-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground" onClick={() => props.onChange([...props.value, { label: '', value: '' }])}>
+        <div class="i-tabler-plus size-4" />
+        {t('purchases.editor.metadata.add')}
+      </button>
+    </div>
   );
 }

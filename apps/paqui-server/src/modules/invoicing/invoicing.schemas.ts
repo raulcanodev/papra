@@ -107,6 +107,8 @@ export const invoiceDraftSchema = z.object({
   paymentMethod: paymentMethodSchema.optional().nullable(),
   // Several due dates when collected in instalments; a single one on the due date when absent
   instalments: instalmentsInputSchema.optional(),
+  // The due dates and the payment method come from the payment terms of the customer, when it has them
+  useCustomerTerms: z.boolean().optional(),
   // The delivery notes of the customer the invoice covers; absent leaves them as they are
   deliveryNoteIds: z.array(z.string().trim().min(1).max(64)).max(100).optional(),
   // A new proforma instead of a draft invoice; an existing one stays what it is

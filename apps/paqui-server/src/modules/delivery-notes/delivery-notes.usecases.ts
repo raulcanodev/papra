@@ -6,8 +6,6 @@ import { createDeliveryNoteInvoicedError, createDeliveryNoteNotFoundError, creat
 import { buildInvoiceFromDeliveryNotes } from './delivery-notes.models';
 import { createDeliveryNotesRepository } from './delivery-notes.repository';
 
-const DAY_MS = 24 * 60 * 60 * 1_000;
-
 function startOfUtcDay(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
 }
@@ -52,8 +50,6 @@ export async function invoiceDeliveryNotes({ db, organizationId, deliveryNoteIds
   });
   const label = locale.toLowerCase().startsWith('es') ? 'Albaranes' : 'Delivery notes';
   const issueDate = startOfUtcDay(now);
-  // Only a customer with its own payment terms gets a due date, as in the invoice editor
-  const termsDays = customer?.paymentTermsDays ?? null;
 
   const { invoice } = await invoicingRepository.createInvoice({
     organizationId,
@@ -61,7 +57,9 @@ export async function invoiceDeliveryNotes({ db, organizationId, deliveryNoteIds
     draft: {
       customerId,
       issueDate,
-      dueDate: termsDays === null ? null : new Date(issueDate.getTime() + termsDays * DAY_MS),
+      // Only a customer with its own payment terms gets a due date, as in the invoice editor
+      dueDate: null,
+      useCustomerTerms: true,
       currency: customer?.currency ?? profile?.currency ?? 'EUR',
       templateId: profile?.templateId === 'classic' ? 'classic' : 'minimal',
       withholdingRateBps: profile?.defaultWithholdingRateBps ?? 0,

@@ -5,10 +5,14 @@ import { useI18n } from '@/modules/i18n/i18n.provider';
 import { FormField } from '@/modules/invoicing/components/catalog-page';
 import { cn } from '@/modules/shared/style/cn';
 import { Button } from '@/modules/ui/components/button';
-import { SimpleSelect } from '@/modules/ui/components/simple-select';
+import { EDITOR_FIELDS_CLASS, EditorSection } from '@/modules/ui/components/editor-layout';
+import { AddLineButton, LINE_FIELD_CLASS, LineCell, LinesHeader } from '@/modules/ui/components/editor-lines';
 import { TextField } from '@/modules/ui/components/textfield';
-import { INSTALMENT_STATUS_BADGE_CLASSES, INSTALMENT_STATUS_LABEL_I18N_KEYS, PAYMENT_METHOD_LABEL_I18N_KEYS, PAYMENT_METHODS } from '../due-dates.constants';
+import { INSTALMENT_STATUS_BADGE_CLASSES, INSTALMENT_STATUS_LABEL_I18N_KEYS } from '../due-dates.constants';
 import { addDays, buildInstalmentsFromTerms, parseTermsDays } from '../due-dates.models';
+import { PaymentMethodField } from './payment-method-field';
+
+const COLUMNS_CLASS = '@[500px]:grid-cols-[minmax(0,1fr)_7rem_7.5rem_2.5rem]';
 
 /** A due date as edited in a form: the date as typed (YYYY-MM-DD) */
 export type ScheduleRow = { dueDate: string; amountMinor: number; status?: InstalmentStatus };
@@ -27,7 +31,7 @@ export function PaymentScheduleFields(props: {
   payableMinor: number;
   currency: string;
   source?: InstalmentsSource;
-  contactTermsDays?: number | null;
+  contactTermsDays?: number[];
   isPaid?: boolean;
   paidControl?: JSX.Element;
 }) {
@@ -53,7 +57,7 @@ export function PaymentScheduleFields(props: {
 
   const addRow = () => {
     const last = props.rows.at(-1);
-    const nextDate = last ? addDays(fromDateInput(last.dueDate), 30) : addDays(issueDate(), props.contactTermsDays ?? 30);
+    const nextDate = last ? addDays(fromDateInput(last.dueDate), 30) : addDays(issueDate(), props.contactTermsDays?.[0] ?? 30);
     const remaining = Math.max(0, props.payableMinor - scheduledMinor());
 
     props.onRowsChange([...props.rows, { dueDate: toDateInput(nextDate), amountMinor: remaining }]);
@@ -69,39 +73,33 @@ export function PaymentScheduleFields(props: {
   };
 
   return (
-    <section class="flex flex-col gap-4 border-t pt-6">
-      <div class="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 class="font-medium">{t('due-dates.schedule.title')}</h2>
-          <p class="text-sm text-muted-foreground">{props.isPaid ? t('due-dates.schedule.paid-description') : t('due-dates.schedule.description')}</p>
-        </div>
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          {props.paidControl}
+    <EditorSection
+      title={t('due-dates.schedule.title')}
+      description={(
+        <>
+          <p>{props.isPaid ? t('due-dates.schedule.paid-description') : t('due-dates.schedule.description')}</p>
           <Show when={!props.isPaid && sourceLabel()}>
             {getLabel => (
-              <span class="flex items-center gap-1.5 rounded-full bg-violet-500/10 px-2 py-0.5 text-xs text-violet-700 dark:text-violet-300">
-                <div class="i-tabler-sparkles size-3.5" />
+              <p class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-violet-500/10 px-2 py-0.5 text-xs text-violet-700 dark:text-violet-300">
+                <span class="i-tabler-sparkles size-3.5 shrink-0" />
                 {getLabel()}
-              </span>
+              </p>
             )}
           </Show>
-        </div>
-      </div>
+        </>
+      )}
+    >
+      <Show when={props.paidControl}>
+        <div class="mb-4">{props.paidControl}</div>
+      </Show>
 
-      {/* Wraps on the width of the form, not of the screen: the document preview takes half of it on desktops */}
-      <div class="flex flex-wrap gap-4 [&>*]:min-w-48 [&>*]:flex-1">
-        <FormField label={t('due-dates.schedule.method')}>
-          <SimpleSelect
-            triggerClass="h-10 w-full"
-            value={props.paymentMethod ?? ''}
-            onChange={value => props.onPaymentMethodChange(value === '' ? null : value as PaymentMethod)}
-            options={[{ value: '', label: t('due-dates.schedule.method.none') }, ...PAYMENT_METHODS.map(method => ({ value: method, label: t(PAYMENT_METHOD_LABEL_I18N_KEYS[method]) }))]}
-          />
-        </FormField>
+      <div class={EDITOR_FIELDS_CLASS}>
+        <PaymentMethodField value={props.paymentMethod} onChange={props.onPaymentMethodChange} />
         <Show when={!props.isPaid}>
           <FormField label={t('due-dates.schedule.terms')}>
             <div class="flex gap-2">
               <TextField
+                class="h-10"
                 value={terms()}
                 placeholder="30/60/90"
                 onInput={event => setTerms(event.currentTarget.value)}
@@ -112,7 +110,7 @@ export function PaymentScheduleFields(props: {
                   }
                 }}
               />
-              <Button variant="outline" disabled={parseTermsDays(terms()).length === 0} onClick={applyTerms}>{t('due-dates.schedule.terms.apply')}</Button>
+              <Button variant="outline" class="h-10" disabled={parseTermsDays(terms()).length === 0} onClick={applyTerms}>{t('due-dates.schedule.terms.apply')}</Button>
             </div>
           </FormField>
         </Show>
@@ -122,46 +120,47 @@ export function PaymentScheduleFields(props: {
         <Show
           when={props.rows.length > 0}
           fallback={(
-            <p class="rounded-lg bg-muted/60 p-3 text-sm text-muted-foreground">
-              {props.contactTermsDays === undefined || props.contactTermsDays === null ? t('due-dates.schedule.empty') : t('due-dates.schedule.empty-with-terms', { days: props.contactTermsDays })}
+            <p class="mt-4 text-sm text-muted-foreground">
+              {props.contactTermsDays === undefined || props.contactTermsDays.length === 0 ? t('due-dates.schedule.empty') : t('due-dates.schedule.empty-with-terms', { days: props.contactTermsDays.join('/') })}
             </p>
           )}
         >
-          <div class="flex flex-col gap-2">
-            <Index each={props.rows}>
-              {(row, index) => (
-                <div class="flex flex-wrap items-end gap-2">
-                  <FormField label={t('due-dates.schedule.due-date', { number: index + 1 })} class="min-w-38 flex-[1.3]">
-                    <TextField type="date" value={row().dueDate} onInput={event => updateRow(index, { dueDate: event.currentTarget.value })} />
-                  </FormField>
-                  <FormField label={t('due-dates.schedule.amount')} class="min-w-28 flex-1">
-                    <TextField type="number" min="0" step="0.01" value={row().amountMinor / 100} onInput={event => updateRow(index, { amountMinor: Math.round(Number(event.currentTarget.value) * 100) })} />
-                  </FormField>
-                  <div class="flex items-center gap-1">
-                    <span class={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', INSTALMENT_STATUS_BADGE_CLASSES[row().status ?? 'pending'])}>
-                      {t(INSTALMENT_STATUS_LABEL_I18N_KEYS[row().status ?? 'pending'])}
-                    </span>
-                    <Button variant="ghost" size="icon" class="text-red-600" aria-label={t('due-dates.schedule.remove')} onClick={() => props.onRowsChange(props.rows.filter((_, rowIndex) => rowIndex !== index))}>
+          <div class="mt-6">
+            <LinesHeader
+              class={COLUMNS_CLASS}
+              columns={[{ label: t('due-dates.schedule.date') }, { label: t('due-dates.schedule.status') }, { label: t('due-dates.schedule.amount'), isNumber: true }]}
+            />
+            <div class="divide-y border-b">
+              <Index each={props.rows}>
+                {(row, index) => (
+                  <div class={cn('grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.25rem] items-end gap-x-2 gap-y-1 py-2 @[500px]:(items-center gap-x-1 py-1)', COLUMNS_CLASS)}>
+                    <LineCell label={t('due-dates.schedule.due-date', { number: index + 1 })}>
+                      <TextField class={cn(LINE_FIELD_CLASS, '@[500px]:w-40')} type="date" value={row().dueDate} onInput={event => updateRow(index, { dueDate: event.currentTarget.value })} />
+                    </LineCell>
+                    <div class="col-span-full row-start-2 @[500px]:(col-auto row-auto px-2)">
+                      <span class={cn('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', INSTALMENT_STATUS_BADGE_CLASSES[row().status ?? 'pending'])}>
+                        {t(INSTALMENT_STATUS_LABEL_I18N_KEYS[row().status ?? 'pending'])}
+                      </span>
+                    </div>
+                    <LineCell label={t('due-dates.schedule.amount')} isNumber>
+                      <TextField class={cn(LINE_FIELD_CLASS, 'no-spinner text-right tabular-nums')} type="number" min="0" step="0.01" value={row().amountMinor / 100} onInput={event => updateRow(index, { amountMinor: Math.round(Number(event.currentTarget.value) * 100) })} />
+                    </LineCell>
+                    <Button variant="ghost" size="icon" class="mb-1 size-8 text-muted-foreground hover:text-red-600 @[500px]:mb-0" aria-label={t('due-dates.schedule.remove')} onClick={() => props.onRowsChange(props.rows.filter((_, rowIndex) => rowIndex !== index))}>
                       <div class="i-tabler-trash size-4" />
                     </Button>
                   </div>
-                </div>
-              )}
-            </Index>
+                )}
+              </Index>
+            </div>
           </div>
         </Show>
 
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" size="sm" class="gap-1.5" onClick={addRow}>
-            <div class="i-tabler-plus size-4" />
-            {t('due-dates.schedule.add')}
-          </Button>
-          <Show when={hasMismatch()}>
-            <span class="text-sm text-orange-700 dark:text-orange-300">{t('due-dates.schedule.mismatch', { scheduled: money(scheduledMinor()), payable: money(props.payableMinor) })}</span>
-          </Show>
-        </div>
+        <AddLineButton label={t('due-dates.schedule.add')} onClick={addRow} />
+        <Show when={hasMismatch()}>
+          <p role="alert" class="text-sm text-orange-700 dark:text-orange-300">{t('due-dates.schedule.mismatch', { scheduled: money(scheduledMinor()), payable: money(props.payableMinor) })}</p>
+        </Show>
       </Show>
-    </section>
+    </EditorSection>
   );
 }
 

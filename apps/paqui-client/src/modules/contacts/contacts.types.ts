@@ -1,4 +1,5 @@
 import type { EntityCustomPropertiesInput } from '../custom-properties/custom-properties.types';
+import type { PaymentMethod } from '../due-dates/due-dates.types';
 import type { EntityIconColor } from '../ui/components/entity-icon.constants';
 
 export type ContactKind = 'company' | 'person';
@@ -23,6 +24,11 @@ export type Contact = {
   bankAccount: string | null;
   currency: string;
   paymentTermsDays: number | null;
+  /** Paid in several parts: the days of the due dates after the first one, so 30/60/90 is 30 above and [60, 90] here */
+  laterPaymentTermsDays: number[];
+  /** The days of the month it pays on, empty when any */
+  paymentDays: number[];
+  paymentMethod: PaymentMethod | null;
   notes: string | null;
   icon: string | null;
   iconColor: EntityIconColor | null;
@@ -36,7 +42,9 @@ export type Contact = {
   updatedAt: Date;
 };
 
-// The look (icon and its color) is optional: contacts created on the fly (from a purchase invoice...) keep the default one
-export type ContactInput = Omit<Contact, 'id' | 'organizationId' | 'archivedAt' | 'createdAt' | 'updatedAt' | 'icon' | 'iconColor' | 'equivalenceSurcharge'> & Partial<Pick<Contact, 'icon' | 'iconColor' | 'equivalenceSurcharge'>>;
+type OptionalContactField = 'icon' | 'iconColor' | 'equivalenceSurcharge' | 'laterPaymentTermsDays' | 'paymentDays' | 'paymentMethod';
+
+// The look (icon and its color) and the payment conditions are optional: contacts created on the fly (from a purchase invoice...) keep the default one
+export type ContactInput = Omit<Contact, 'id' | 'organizationId' | 'archivedAt' | 'createdAt' | 'updatedAt' | OptionalContactField> & Partial<Pick<Contact, OptionalContactField>>;
 
 export type ContactInputWithCustomProperties = ContactInput & { customProperties?: EntityCustomPropertiesInput };

@@ -290,7 +290,8 @@ export const deliveryNotesHandlers = {
         draft: {
           customerId,
           issueDate,
-          dueDate: new Date(issueDate.getTime() + (customer?.paymentTermsDays ?? 30) * 24 * 60 * 60 * 1_000),
+          dueDate: null,
+          useCustomerTerms: true,
           currency: customer?.currency ?? 'EUR',
           templateId: 'minimal',
           withholdingRateBps: profile?.defaultWithholdingRateBps ?? 0,

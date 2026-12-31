@@ -1,5 +1,7 @@
 import { createErrorFactory } from '../shared/errors/errors';
 
+export const createInvoicePaymentScheduleInvalidError = createErrorFactory({ code: 'invoicing.payment_schedule_invalid', message: 'Payment amounts must be positive and add up to the invoice payable amount', statusCode: 400 });
+
 export const createFiscalProfileRequiredError = createErrorFactory({
   code: 'invoicing.fiscal_profile_required',
   message: 'Complete the fiscal profile before issuing an invoice',

@@ -1,3 +1,4 @@
+import type { InvoicePaymentRow } from '../invoice-payments.models';
 import type { FiscalProfile, InvoiceBranding, InvoiceItemInput } from '../invoicing.types';
 import type { Contact } from '@/modules/contacts/contacts.types';
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
@@ -100,6 +101,7 @@ function PartyLines(props: { party?: Party | null; name?: string }) {
  * whatever the app theme, so it reads like the PDF that will be produced.
  */
 export function InvoicePreview(props: {
+  paymentRows?: InvoicePaymentRow[];
   number: string;
   issueDate: string;
   dueDate: string | null;
@@ -122,12 +124,13 @@ export function InvoicePreview(props: {
   const total = () => subtotal() + tax() + surchargeRows().reduce((sum, { amountMinor }) => sum + amountMinor, 0);
   const withholding = () => getWithholdingMinor({ subtotalMinor: subtotal(), withholdingRateBps: props.withholdingRateBps });
   const amountDue = () => total() - withholding();
+  const outstanding = () => amountDue() - (props.paymentRows ?? []).reduce((sum, row) => sum + (row.status === 'paid' ? row.amountMinor : 0), 0);
   // Empty without a due date, and also while its field is empty or half typed: the sentence never ends in nothing
   const dueDateLabel = () => formatDate(props.dueDate ?? '', getLocale());
   // A proforma asks nobody to pay yet: it ends on its total
   const amountDueLabel = () => {
     if (!props.isProforma) {
-      return t('invoicing.preview.amount-due');
+      return t(props.paymentRows?.length && withholding() === 0 ? 'invoicing.preview.total' : 'invoicing.preview.amount-due');
     }
     return withholding() > 0 ? t('invoicing.proformas.preview.net-total') : t('invoicing.preview.total');
   };
@@ -208,8 +211,8 @@ export function InvoicePreview(props: {
         <Show when={!props.isProforma}>
           <div class="mt-8 text-sm font-medium text-zinc-900">
             {dueDateLabel() === ''
-              ? t('invoicing.preview.to-pay', { amount: money(amountDue()) })
-              : t('invoicing.preview.due-by', { amount: money(amountDue()), date: dueDateLabel() })}
+              ? t('invoicing.preview.to-pay', { amount: money(outstanding()) })
+              : t('invoicing.preview.due-by', { amount: money(outstanding()), date: dueDateLabel() })}
           </div>
         </Show>
 
@@ -277,6 +280,30 @@ export function InvoicePreview(props: {
             <span class="tabular-nums">{money(amountDue())}</span>
           </div>
         </div>
+
+        <Show when={!props.isProforma && props.paymentRows?.length}>
+          <div class="mt-6 border-t border-zinc-200 pt-4">
+            <div class="mb-3 text-[10px] font-semibold tracking-wide text-zinc-500">{t('invoicing.payments.preview.title')}</div>
+            <For each={props.paymentRows}>
+              {row => (
+                <div class="flex justify-between gap-4 py-1.5">
+                  <span>
+                    {t(row.status === 'paid' ? 'invoicing.payments.preview.paid' : 'invoicing.payments.preview.pending')}
+                    {' '}
+                    ·
+                    {' '}
+                    {formatDate(row.status === 'paid' ? row.paidAt || row.dueDate : row.dueDate, getLocale())}
+                  </span>
+                  <span class="tabular-nums">{money(row.amountMinor)}</span>
+                </div>
+              )}
+            </For>
+            <div class="mt-2 flex justify-between border-t border-zinc-200 pt-2 font-semibold text-zinc-900">
+              <span>{t('invoicing.payments.outstanding')}</span>
+              <span>{money(outstanding())}</span>
+            </div>
+          </div>
+        </Show>
 
         <Show when={props.notes.trim()}>
           <div class="mt-8 whitespace-pre-line">{props.notes}</div>

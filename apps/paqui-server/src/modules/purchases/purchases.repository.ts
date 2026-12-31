@@ -8,7 +8,7 @@ import { contactsTable } from '../contacts/contacts.table';
 import { createDocumentFoldersRepository } from '../documents/document-folders.repository';
 import { createDocumentNotFoundError } from '../documents/documents.errors';
 import { documentsTable } from '../documents/documents.table';
-import { computeInstalments } from '../due-dates/due-dates.models';
+import { computeInstalments, getTermsDays } from '../due-dates/due-dates.models';
 import { createDueDatesRepository } from '../due-dates/due-dates.repository';
 import { isUniqueConstraintError } from '../shared/db/constraints.models';
 import { createPurchaseInvoiceAlreadyExistsError, createPurchaseInvoiceNotFoundError } from './purchases.errors';
@@ -87,7 +87,7 @@ async function ensurePurchaseInvoiceReferences({ db, organizationId, draft }: { 
 
 // The due dates as reviewed by the user, or a single one on the printed due date or after the supplier usual payment
 // terms. A delivery note is not paid by itself: the invoice covering it is.
-function getPurchaseInstalments({ draft, supplierTermsDays }: { draft: PurchaseInvoiceDraftInput; supplierTermsDays: number | null }) {
+function getPurchaseInstalments({ draft, supplierTermsDays }: { draft: PurchaseInvoiceDraftInput; supplierTermsDays: number[] }) {
   if (draft.kind === 'delivery_note') {
     return [];
   }
@@ -146,7 +146,7 @@ function toInvoiceValues({ draft, instalments }: { draft: PurchaseInvoiceDraftIn
 
 async function createPurchaseInvoice({ db, organizationId, draft }: { db: Database; organizationId: string; draft: PurchaseInvoiceDraftInput }) {
   const { supplier } = await ensurePurchaseInvoiceReferences({ db, organizationId, draft });
-  const instalments = getPurchaseInstalments({ draft, supplierTermsDays: supplier.paymentTermsDays });
+  const instalments = getPurchaseInstalments({ draft, supplierTermsDays: getTermsDays(supplier) });
 
   const [purchaseInvoiceId, error] = await safely(db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;
@@ -171,7 +171,7 @@ async function createPurchaseInvoice({ db, organizationId, draft }: { db: Databa
 
 async function updatePurchaseInvoice({ db, organizationId, purchaseInvoiceId, draft }: { db: Database; organizationId: string; purchaseInvoiceId: string; draft: PurchaseInvoiceDraftInput }) {
   const { supplier } = await ensurePurchaseInvoiceReferences({ db, organizationId, draft });
-  const instalments = getPurchaseInstalments({ draft, supplierTermsDays: supplier.paymentTermsDays });
+  const instalments = getPurchaseInstalments({ draft, supplierTermsDays: getTermsDays(supplier) });
 
   const [updated, error] = await safely(db.transaction(async (transaction) => {
     const tx = transaction as unknown as Database;

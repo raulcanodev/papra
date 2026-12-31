@@ -235,8 +235,8 @@ function toDate(value: string | null) {
 
 // Converts what the model read into a purchase draft, the user reviews it before saving.
 // The due dates are the printed ones, or computed from the printed terms and the issue date, or from the supplier
-// usual payment terms when the document says nothing (contactTermsDays, null for an unknown supplier).
-export function toPurchaseInvoiceDraft({ extraction, supplierId, documentId, contactTermsDays = null }: { extraction: InvoiceExtraction; supplierId: string | null; documentId: string; contactTermsDays?: number | null }) {
+// usual payment terms when the document says nothing (contactTermsDays, empty for an unknown supplier).
+export function toPurchaseInvoiceDraft({ extraction, supplierId, documentId, contactTermsDays = [] }: { extraction: InvoiceExtraction; supplierId: string | null; documentId: string; contactTermsDays?: number[] }) {
   const items = extraction.lines
     .filter(line => line.description.trim() !== '' || line.unitPrice !== 0)
     .map(line => ({

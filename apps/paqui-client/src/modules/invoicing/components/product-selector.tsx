@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, createUniqueId, For, Show } fro
 import { getDocumentLocale } from '@/modules/i18n/document-locale';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { cn } from '@/modules/shared/style/cn';
+import { LINE_FIELD_CLASS } from '@/modules/ui/components/editor-lines';
 import { EntityIcon } from '@/modules/ui/components/entity-icon';
 import { TextField } from '@/modules/ui/components/textfield';
 import { createProductSearchIndex, normalizeProductSearch, rankProductSearchIndex } from './product-selector.models';
@@ -27,6 +28,8 @@ export function ProductSelector(props: {
   ariaLabel?: string;
   disabled?: boolean;
   class?: string;
+  /** In a line under a header: it reads as text and the list opens on the field itself, without an arrow */
+  isLineField?: boolean;
 }) {
   const { t } = useI18n();
   const listboxId = createUniqueId();
@@ -104,7 +107,8 @@ export function ProductSelector(props: {
       <div class="relative">
         <TextField
           ref={inputRef}
-          class="h-10 pr-9"
+          class={cn('h-10 pr-9', props.isLineField && [LINE_FIELD_CLASS, 'pr-9 @[500px]:pr-2'])}
+          title={props.isLineField ? props.value : undefined}
           role="combobox"
           aria-autocomplete="list"
           aria-expanded={open()}
@@ -128,7 +132,7 @@ export function ProductSelector(props: {
         <button
           type="button"
           tabindex={-1}
-          class="absolute right-1 top-1 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none"
+          class={cn('absolute right-1 top-1 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none', props.isLineField && '@[500px]:hidden')}
           aria-label={t('invoicing.product-selector.open')}
           disabled={props.disabled}
           onClick={() => {

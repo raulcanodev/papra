@@ -1,4 +1,5 @@
 import type { InvoiceTemplateId } from './invoicing.constants';
+import type { InvoiceDraftInput } from './invoicing.models';
 import { Buffer } from 'node:buffer';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -21,6 +22,7 @@ type PartySnapshot = {
 type BrandingSnapshot = { accentColor?: string; footerText?: string | null; paymentDetails?: string | null };
 
 export type PdfInvoice = {
+  instalments?: InvoiceDraftInput['instalments'];
   locale?: string;
   number: string | null;
   issueDate: Date;
@@ -128,7 +130,13 @@ export async function renderInvoicePdf(invoice: PdfInvoice): Promise<Buffer> {
     y = PAGE.margin;
   }
   const { bottom } = drawTotals({ doc, invoice, y: y + 16, accent, muted, line, locale });
-  drawNotes({ doc, invoice, branding, representative, y: bottom + 41, muted, locale });
+  const paymentsBottom = drawPayments({ doc, invoice, y: bottom + 26, muted, line, locale });
+  let notesY = paymentsBottom + 24;
+  if (notesY > PAGE.height - 180) {
+    doc.addPage();
+    notesY = PAGE.margin;
+  }
+  drawNotes({ doc, invoice, branding, representative, y: notesY, muted, locale });
 
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page += 1) {
@@ -267,6 +275,41 @@ function drawTotals({ doc, invoice, y, accent, muted, line, locale }: { doc: PDF
   doc.text(formatMoney(getInvoicePayableMinor(invoice), invoice.currency, locale), valueX, totalsY + 71, { width: 94, align: 'right' });
 
   return { bottom: totalsY + 87 };
+}
+
+function drawPayments({ doc, invoice, y, muted, line, locale }: { doc: PDFKit.PDFDocument; invoice: PdfInvoice; y: number; muted: string; line: string; locale: string }) {
+  if (invoice.isProforma === true || invoice.instalments === undefined || invoice.instalments.length === 0) {
+    return y - 9;
+  }
+  const es = locale.toLowerCase().startsWith('es');
+  const heading = () => {
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(muted).text(es ? 'COBROS Y VENCIMIENTOS' : 'PAYMENTS AND DUE DATES', PAGE.margin, y);
+    y += 22;
+  };
+  if (y > PAGE.height - 180) {
+    doc.addPage();
+    y = PAGE.margin;
+  }
+  heading();
+  for (const row of invoice.instalments) {
+    if (y > PAGE.height - 120) {
+      doc.addPage();
+      y = PAGE.margin;
+      heading();
+    }
+    const paid = row.status === 'paid';
+    const label = paid ? (es ? 'Cobrado' : 'Received') : (es ? 'Pendiente' : 'Pending');
+    const date = paid ? row.paidAt ?? row.dueDate : row.dueDate;
+    doc.font('Helvetica').fontSize(9).fillColor('#374151').text(`${label} · ${new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date)}`, PAGE.margin, y, { width: 350 });
+    doc.text(formatMoney(row.amountMinor, invoice.currency, locale), 420, y, { width: 119, align: 'right' });
+    y += 21;
+  }
+  const receivedMinor = invoice.instalments.reduce((sum, row) => sum + (row.status === 'paid' ? row.amountMinor : 0), 0);
+  doc.moveTo(PAGE.margin, y).lineTo(539, y).strokeColor(line).stroke();
+  y += 12;
+  doc.font('Helvetica-Bold').fontSize(10).fillColor('#111827').text(es ? 'Pendiente de cobro' : 'Outstanding balance', PAGE.margin, y, { width: 300 });
+  doc.text(formatMoney(getInvoicePayableMinor(invoice) - receivedMinor, invoice.currency, locale), 420, y, { width: 119, align: 'right' });
+  return y + 16;
 }
 
 function drawNotes({ doc, invoice, branding, representative, y, muted, locale }: { doc: PDFKit.PDFDocument; invoice: PdfInvoice; branding: BrandingSnapshot; representative: PartySnapshot; y: number; muted: string; locale: string }) {

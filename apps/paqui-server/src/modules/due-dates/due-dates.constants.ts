@@ -3,7 +3,9 @@ export const PAYMENT_INSTALMENT_ID_PREFIX = 'pins';
 // How an invoice is paid or collected, whatever the country: a bank transfer, a direct debit the creditor charges
 // on the due date (also bills of exchange and "giros"), a promissory note (pagaré), a card, cash or anything else
 export const PAYMENT_METHODS = ['transfer', 'direct_debit', 'promissory_note', 'card', 'cash', 'other'] as const;
-export type PaymentMethod = typeof PAYMENT_METHODS[number];
+// One of the list, or the words of the user when theirs is not there ("Confirming")
+export type PaymentMethod = string;
+export const MAX_PAYMENT_METHOD_LENGTH = 60;
 
 // pending: still to pay or collect, paid: settled, returned: the charge bounced (a direct debit refused for lack of funds...)
 export const INSTALMENT_STATUSES = ['pending', 'paid', 'returned'] as const;

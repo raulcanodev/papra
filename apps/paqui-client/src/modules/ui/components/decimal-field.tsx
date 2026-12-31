@@ -45,7 +45,7 @@ export function DecimalField(props: DecimalFieldProps) {
     if (parse(text()) !== value) {
       setText(format(value));
     }
-  }, { defer: true }));
+  }));
 
   return (
     <TextField

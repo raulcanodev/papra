@@ -3,11 +3,9 @@ import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, segment, withoutUndefined, withQuery } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
 import { amountToMinor, bpsToPercent, minorToAmount, percentToBps, quantityToMillis } from '../units';
-import { amountSchema, currencySchema, dayFilterSchema, idSchema, isoDateSchema, optionalText, percentSchema, READ_ONLY_NOTE } from './schemas';
+import { amountSchema, currencySchema, dayFilterSchema, idSchema, isoDateSchema, optionalText, paymentMethodSchema, percentSchema, READ_ONLY_NOTE } from './schemas';
 
 const INVOICE_STATUSES = ['draft', 'issuing', 'issued', 'sent', 'paid', 'void', 'proforma'] as const;
-
-const PAYMENT_METHODS = ['transfer', 'direct_debit', 'promissory_note', 'card', 'cash', 'other'] as const;
 
 const invoiceLineSchema = z.object({
   productId: z.string().trim().min(1).nullable().optional().describe('Catalog product this line comes from, if any'),
@@ -29,14 +27,14 @@ const instalmentSchema = z.object({
 const invoiceDraftFields = {
   customerId: idSchema('Contact ID of the customer (use search_workspace or list_contacts)'),
   issueDate: isoDateSchema('Invoice date'),
-  dueDate: isoDateSchema('Payment due date, not before the issue date. Normally issue date + the customer paymentTermsDays. null when there is no agreed date').nullable(),
+  dueDate: isoDateSchema('Payment due date, not before the issue date. null when there is no agreed date').nullable(),
   items: z.array(invoiceLineSchema).min(1).max(200),
   seriesId: z.string().trim().min(1).nullable().optional().describe('Numbering series ID (list_invoice_series). Omit for the default series.'),
   salesRepresentativeId: z.string().trim().min(1).nullable().optional().describe('Contact ID of the commercial that sold it'),
   currency: currencySchema,
   notes: optionalText(5_000),
   terms: optionalText(5_000),
-  paymentMethod: z.enum(PAYMENT_METHODS).nullable().optional().describe('How it is paid. direct_debit = domiciliación or giro, promissory_note = pagaré'),
+  paymentMethod: paymentMethodSchema('How it is paid.').nullable().optional(),
   instalments: z.array(instalmentSchema).min(2).max(24).optional().describe('Only when paid in several parts. They must add up exactly to what the customer pays: total with VAT minus withholding'),
   withholdingPercent: percentSchema('IRPF withholding applied to the invoice (professionals usually 15, 7 for new self-employed, 0 otherwise).'),
   equivalenceSurcharge: z.boolean().optional().describe('Add the equivalence surcharge (recargo de equivalencia: 5.2% on 21% VAT, 1.4% on 10%, 0.5% on 4%) for a retailer customer. Omit to follow the customer setting.'),
@@ -53,7 +51,7 @@ type StoredInvoice = {
   currency: string;
   notes: string | null;
   terms: string | null;
-  paymentMethod?: (typeof PAYMENT_METHODS)[number] | null;
+  paymentMethod?: string | null;
   instalments?: { dueDate: string; amountMinor: number }[];
   templateId: string;
   withholdingRateBps: number;
@@ -85,7 +83,7 @@ function fromApiItem(item: StoredInvoiceItem): InvoiceLine {
   };
 }
 
-type DraftInput = { customerId: string; issueDate: string; dueDate: string | null; items: InvoiceLine[]; paymentMethod?: string | null; instalments?: { dueDate: string; amount: number }[]; seriesId?: string | null; salesRepresentativeId?: string | null; currency: string; notes?: string | null; terms?: string | null; withholdingPercent: number; equivalenceSurcharge?: boolean; templateId?: string };
+type DraftInput = { customerId: string; issueDate: string; dueDate?: string | null; useCustomerTerms?: boolean; items: InvoiceLine[]; paymentMethod?: string | null; instalments?: { dueDate: string; amount: number }[]; seriesId?: string | null; salesRepresentativeId?: string | null; currency: string; notes?: string | null; terms?: string | null; withholdingPercent: number; equivalenceSurcharge?: boolean; templateId?: string };
 
 function toDraftBody(draft: DraftInput) {
   return {
@@ -93,7 +91,8 @@ function toDraftBody(draft: DraftInput) {
     seriesId: draft.seriesId,
     salesRepresentativeId: draft.salesRepresentativeId,
     issueDate: draft.issueDate,
-    dueDate: draft.dueDate,
+    dueDate: draft.dueDate ?? null,
+    useCustomerTerms: draft.useCustomerTerms,
     currency: draft.currency,
     notes: draft.notes,
     terms: draft.terms,
@@ -159,12 +158,12 @@ export const invoiceTools = [
     permission: API_KEY_PERMISSIONS.INVOICES.CREATE,
     input: {
       ...invoiceDraftFields,
-      dueDate: invoiceDraftFields.dueDate.default(null),
+      dueDate: invoiceDraftFields.dueDate.optional().describe('Omit it (and instalments) to follow the payment terms of the customer: its days, its payment days, its parts and never on a weekend. Pass a date only when the user gives one, null when it must have none'),
       currency: invoiceDraftFields.currency.default('EUR'),
       withholdingPercent: invoiceDraftFields.withholdingPercent.default(0),
       isProforma: z.boolean().default(false).describe('A proforma (factura proforma): no number and no fiscal value until convert_proforma'),
     },
-    run: ({ isProforma, ...draft }, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/invoicing/invoices'), { ...toDraftBody(draft), ...(isProforma ? { isProforma } : {}) }),
+    run: ({ isProforma, ...draft }, { api, organizationId }) => api.request('POST', organizationPath(organizationId, '/invoicing/invoices'), { ...toDraftBody({ ...draft, useCustomerTerms: draft.dueDate === undefined && draft.instalments === undefined ? true : undefined }), ...(isProforma ? { isProforma } : {}) }),
   }),
   defineOrganizationTool({
     name: 'convert_proforma',
@@ -202,7 +201,7 @@ export const invoiceTools = [
   defineOrganizationTool({
     name: 'update_invoice_draft',
     title: 'Update invoice draft',
-    description: 'Change a DRAFT invoice. Only the fields you pass change; if you pass items they REPLACE all the lines. If it was paid in instalments and the amount or the due date changes, pass the instalments again: otherwise it goes back to a single due date. Issued invoices cannot be edited (legal requirement): void or rectify them instead.',
+    description: 'Change a DRAFT invoice. Only the fields you pass change; if you pass items they REPLACE all the lines. If it was paid in instalments and the amount or the due date changes, pass the instalments again, or useCustomerTerms to work them out from the terms of the customer: otherwise it goes back to a single due date. Issued invoices cannot be edited (legal requirement): void or rectify them instead.',
     risk: 'write',
     permission: API_KEY_PERMISSIONS.INVOICES.UPDATE,
     input: {
@@ -218,6 +217,7 @@ export const invoiceTools = [
       terms: invoiceDraftFields.terms,
       paymentMethod: invoiceDraftFields.paymentMethod,
       instalments: invoiceDraftFields.instalments,
+      useCustomerTerms: z.boolean().optional().describe('true to work out the due dates again from the payment terms of the customer, instead of passing dueDate or instalments'),
       withholdingPercent: invoiceDraftFields.withholdingPercent.optional(),
       equivalenceSurcharge: invoiceDraftFields.equivalenceSurcharge,
     },

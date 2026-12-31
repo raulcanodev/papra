@@ -104,6 +104,29 @@ export async function renderDemoInvoicePdf({ invoice, seller, branding, watermar
     y += strong ? 22 : 16;
   }
 
+  if (!isProforma && invoice.instalments?.length) {
+    y += 20;
+    const es = String(locale).startsWith('es');
+    doc.setFont('helvetica', 'bold').setFontSize(9).text(es ? 'COBROS Y VENCIMIENTOS' : 'PAYMENTS AND DUE DATES', left, y);
+    y += 22;
+    let received = 0;
+    for (const row of invoice.instalments) {
+      if (y > 710) {
+        doc.addPage();
+        y = 60;
+      }
+      const paid = row.status === 'paid';
+      if (paid) {
+        received += row.amountMinor;
+      }
+      doc.setFont('helvetica', 'normal').setFontSize(9).text(`${paid ? (es ? 'Cobrado' : 'Received') : (es ? 'Pendiente' : 'Pending')} · ${date(paid ? row.paidAt || row.dueDate : row.dueDate)}`, left, y);
+      doc.text(money(row.amountMinor), right - 8, y, { align: 'right' });
+      y += 21;
+    }
+    doc.setFont('helvetica', 'bold').text(es ? 'Pendiente de cobro' : 'Outstanding balance', left, y);
+    doc.text(money(getInvoicePayableMinor({ totalMinor: invoice.totalMinor, withholdingMinor: invoice.withholdingMinor }) - received), right - 8, y, { align: 'right' });
+    y += 24;
+  }
   y += 16;
   doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(107, 114, 128);
   for (const block of [invoice.notes, invoice.terms, branding.paymentDetails]) {

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/solid-query';
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { rawPropertyValueAsOption, rawPropertyValueAsOptionArray, rawPropertyValueAsRelatedDocumentArray, rawPropertyValueAsUserArray } from '@/modules/custom-properties/custom-properties.models';
 import { ContactDeliveryNotes } from '@/modules/delivery-notes/components/contact-delivery-notes';
+import { getPaymentMethodLabel } from '@/modules/due-dates/payment-methods';
 import { useI18n } from '@/modules/i18n/i18n.provider';
 import { CatalogCell, CatalogRow, CatalogTable } from '@/modules/invoicing/components/catalog-page';
 import { InvoiceRowActions, useOpenInvoice } from '@/modules/invoicing/components/invoice-row-actions';
@@ -35,6 +36,7 @@ import { Tabs, TabsContent, TabsIndicator, TabsList, TabsTrigger } from '@/modul
 import { getOrganizationRouteChildHref, getOrganizationRouteHref } from '@/modules/ui/navigation/organization-navigation';
 import { useLinkWithReturn, useReturnHref } from '@/modules/ui/navigation/return-to';
 import { ContactEditor } from '../components/contact-editor';
+import { describePaymentTerms, hasPaymentTerms } from '../contact-payment-terms';
 import { CONTACT_ROLE_BADGE_CLASSES, CONTACT_ROLE_LABEL_I18N_KEYS, CONTACT_ROLE_PAGE_I18N_KEYS, CONTACT_ROLE_ROUTE_IDS, getContactFallbackIcon, getContactRoles } from '../contacts.constants';
 import { fetchContact, fetchContacts, getContactsQueryKey } from '../contacts.services';
 import { useDeleteContact } from '../use-delete-contact';
@@ -188,7 +190,8 @@ export function ContactPage() {
                 { label: t('contacts.table.location'), value: [getContact().addressLine1, getContact().postalCode, getContact().city, getContact().country].filter(Boolean).join(', ') },
                 { label: t('contacts.form.bank-account'), value: getContact().bankAccount },
                 // Payment terms are optional: without them the line is not shown
-                ...(getContact().paymentTermsDays === null ? [] : [{ label: t('contacts.detail.payment-terms'), value: t('contacts.detail.payment-terms-days', { count: getContact().paymentTermsDays! }), isCopyable: false }]),
+                ...(hasPaymentTerms(getContact()) ? [{ label: t('contacts.detail.payment-terms'), value: describePaymentTerms({ contact: getContact(), t, locale: getLocale() }), isCopyable: false }] : []),
+                ...(getContact().paymentMethod ? [{ label: t('due-dates.schedule.method'), value: getPaymentMethodLabel({ method: getContact().paymentMethod!, t }), isCopyable: false }] : []),
                 { label: t('contacts.detail.notes'), value: getContact().notes },
                 ...customPropertyDetails(),
               ] as Array<{ label: string; value: string | null; isCopyable?: boolean }>}

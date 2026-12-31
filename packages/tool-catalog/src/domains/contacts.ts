@@ -3,7 +3,7 @@ import { runInBulk } from '../bulk';
 import { API_KEY_PERMISSIONS } from '../permissions';
 import { organizationPath, pick, segment, withoutUndefined, withQuery } from '../request';
 import { defineOrganizationTool } from '../tool-definition';
-import { currencySchema, idSchema, optionalText, READ_ONLY_NOTE } from './schemas';
+import { currencySchema, idSchema, optionalText, paymentMethodSchema, READ_ONLY_NOTE } from './schemas';
 
 const CONTACT_ROLES = ['customer', 'supplier', 'sales_representative'] as const;
 
@@ -23,7 +23,10 @@ const contactFields = {
   country: optionalText().describe('Country name or ISO code'),
   bankAccount: optionalText().describe('IBAN or bank account number the contact is paid or charged through by transfer (cuenta bancaria, IBAN, CCC). Always here, never as a custom property or a note'),
   currency: currencySchema,
-  paymentTermsDays: z.number().int().min(0).max(365).nullable().describe('Days between the issue date and the due date. Optional: null when the contact has none'),
+  paymentTermsDays: z.number().int().min(0).max(365).nullable().describe('Days between the issue date and the due date (the first one when paid in several parts). Optional: null when the contact has none'),
+  laterPaymentTermsDays: z.array(z.number().int().min(1).max(365)).max(23).describe('Only when paid in several parts: the days of the due dates after the first one. 30/60/90 is paymentTermsDays 30 and laterPaymentTermsDays [60, 90]'),
+  paymentDays: z.array(z.number().int().min(1).max(31)).max(31).describe('Days of the month the customer pays on (días de pago), e.g. [15] or [10, 25]; 31 is the last day of the month. Its due dates wait for the next one. Empty when it pays any day'),
+  paymentMethod: paymentMethodSchema('How the customer usually pays, used on its new invoices.').nullable().optional(),
   notes: z.string().trim().max(5_000).nullable().optional(),
   isCustomer: z.boolean().describe('Receives invoices from the organization'),
   isSupplier: z.boolean().describe('Sends invoices to the organization'),
@@ -36,6 +39,8 @@ const newContactFields = {
   kind: contactFields.kind.default('company'),
   currency: contactFields.currency.default('EUR'),
   paymentTermsDays: contactFields.paymentTermsDays.default(null),
+  laterPaymentTermsDays: contactFields.laterPaymentTermsDays.default([]),
+  paymentDays: contactFields.paymentDays.default([]),
   isCustomer: contactFields.isCustomer.default(false),
   isSupplier: contactFields.isSupplier.default(false),
   isSalesRepresentative: contactFields.isSalesRepresentative.default(false),

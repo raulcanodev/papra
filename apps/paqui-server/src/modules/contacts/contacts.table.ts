@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { boolean, check, index, integer, jsonb, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { organizationsTable } from '../organizations/organizations.table';
 import { ENTITY_ICON_COLORS } from '../shared/appearance/appearance.constants';
 import { createPrimaryKeyField, createTimestampColumns } from '../shared/db/columns.helpers';
@@ -26,6 +26,11 @@ export const contactsTable = pgTable('contacts', {
   bankAccount: text('bank_account'),
   currency: text('currency').notNull().default('EUR'),
   paymentTermsDays: integer('payment_terms_days'),
+  // Paid in several parts: the due dates after the first one, so 30/60/90 is 30 above and [60, 90] here
+  laterPaymentTermsDays: jsonb('later_payment_terms_days').notNull().$type<number[]>().default([]),
+  // The days of the month the contact pays on: a due date waits for the next one. Empty when it pays any day
+  paymentDays: jsonb('payment_days').notNull().$type<number[]>().default([]),
+  paymentMethod: text('payment_method'),
   notes: text('notes'),
   icon: text('icon'),
   iconColor: text('icon_color', { enum: ENTITY_ICON_COLORS }),
