@@ -66,7 +66,7 @@ export const taxRateTools = [
     name: 'delete_tax_rate',
     title: 'Delete tax rate',
     description: 'Archive a tax rate so it is no longer offered. Existing invoices are not affected.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.PRODUCTS.DELETE,
     input: { taxRateId: idSchema('Tax rate ID') },
     run: ({ taxRateId }, { api, organizationId }) => api.request('DELETE', organizationPath(organizationId, `/invoicing/tax-rates/${segment(taxRateId)}`)),

@@ -1,3 +1,6 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { getToolByName } from '@paqui/tool-catalog';
 import { describe, expect, test } from 'vitest';
 import { createInMemoryDatabase } from '../app/database/database.test-utils';
 import { createServer } from '../app/server';
@@ -65,13 +68,30 @@ async function setup() {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
 
-  const callTool = async <T = Record<string, unknown>>(token: string, name: string, args: Record<string, unknown> = {}) => {
-    const response = await callMcp({ token, method: 'tools/call', params: { name, arguments: args } });
+  type ToolResult<T> = { isError?: boolean; structuredContent: T; content: { text: string }[] };
+
+  // Runs an action as an agent does: with the tool of its risk, and telling the user what it changes
+  const callTool = async <T = Record<string, unknown>>(token: string, action: string, input: Record<string, unknown> = {}) => {
+    const risk = getToolByName({ name: action })!.risk;
+    const response = await callMcp({ token, method: 'tools/call', params: { name: `paqui_${risk}`, arguments: { action, input, ...(risk === 'read' ? {} : { summary: 'Lo que se va a hacer' }) } } });
     expect(response.status).to.eql(200);
-    return (await response.json() as { result: { isError?: boolean; structuredContent: T; content: { text: string }[] } }).result;
+    return (await response.json() as { result: ToolResult<T> }).result;
   };
 
-  return { app, json, register, getRequest, approve, exchange, connect, callMcp, callTool };
+  // The client that agents are built with, against the server as it is deployed
+  const connectClient = async (token: string) => {
+    const client = new Client({ name: 'ChatGPT', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL('https://app.test/mcp'), {
+      requestInit: { headers: { authorization: `Bearer ${token}` } },
+      fetch: async (url, init) => app.request(String(url), init),
+    }));
+
+    const call = async <T = Record<string, unknown>>(name: string, args: Record<string, unknown> = {}) => await client.callTool({ name, arguments: args }) as unknown as ToolResult<T>;
+
+    return { client, call };
+  };
+
+  return { app, json, register, getRequest, approve, exchange, connect, connectClient, callMcp, callTool };
 }
 
 describe('mcp e2e', () => {
@@ -127,6 +147,55 @@ describe('mcp e2e', () => {
 
     const onboarding = await app.request('/api/onboarding', {}, { loggedInUserId: 'usr_1' });
     expect(await onboarding.json()).to.deep.include({ flow: null, pendingOrganizations: [] });
+  });
+
+  test('an agent finds what it needs, makes an invoice and is only able to issue it with the tool that asks for approval', async () => {
+    const { connect, connectClient } = await setup();
+    const { client, call } = await connectClient((await connect()).token);
+
+    expect((await client.listTools()).tools.map(({ name }) => name)).to.eql(['paqui_find', 'paqui_read', 'paqui_write', 'paqui_send', 'paqui_delete']);
+
+    const { actions } = JSON.parse((await call('paqui_find', { query: 'create_organization, update_fiscal_profile, create_contact, create_invoice_draft, issue_invoice' })).content[0]!.text) as { actions: { action: string; runWith: string }[] };
+    expect(actions.map(({ action, runWith }) => `${action} ${runWith}`)).to.eql([
+      'create_organization paqui_write',
+      'update_fiscal_profile paqui_write',
+      'create_contact paqui_write',
+      'create_invoice_draft paqui_write',
+      'issue_invoice paqui_send',
+    ]);
+
+    const write = async <T>(action: string, input: Record<string, unknown>) => {
+      const result = await call<T>('paqui_write', { action, input, summary: `Hacer ${action}` });
+      expect(result.isError, result.content[0]?.text).to.eql(undefined);
+      return result.structuredContent;
+    };
+
+    const organizationId = (await write<{ organization: { id: string } }>('create_organization', { name: 'Panadería Sol' })).organization.id;
+    await write('update_fiscal_profile', { organizationId, legalName: 'Panadería Sol SL', taxId: 'B12345674', legalForm: 'company', addressLine1: 'Calle Mayor 1', postalCode: '28001', city: 'Madrid' });
+    const { contact } = await write<{ contact: { id: string } }>('create_contact', { organizationId, name: 'Bar Pepe', isCustomer: true, taxId: '12345678Z', addressLine1: 'Calle Luna 2', postalCode: '28002', city: 'Madrid' });
+    const { invoice } = await write<{ invoice: { id: string } }>('create_invoice_draft', { organizationId, customerId: contact.id, issueDate: '2026-12-31', items: [{ description: 'Pan', quantity: 100, unitPrice: 1 }] });
+    const input = { organizationId, invoiceId: invoice.id };
+    const getStatus = async () => (await call<{ invoice: { status: string } }>('paqui_read', { action: 'get_invoice', input })).structuredContent.invoice.status;
+
+    // Not with what people let run without asking, nor without saying what it does
+    expect((await call('paqui_read', { action: 'issue_invoice', input })).isError).to.eql(true);
+    expect((await call('paqui_write', { action: 'issue_invoice', input, summary: 'Emitir' })).isError).to.eql(true);
+    expect((await call('paqui_send', { action: 'issue_invoice', input })).isError).to.eql(true);
+    expect(await getStatus()).to.eql('draft');
+
+    const issued = await call('paqui_send', { action: 'issue_invoice', input, summary: 'Emitir la factura de Bar Pepe por 121,00 €' });
+    expect(issued.isError, issued.content[0]?.text).to.eql(undefined);
+    expect(await getStatus()).to.eql('issued');
+
+    await client.close();
+  });
+
+  test('who connected when every action was a tool goes on working without connecting again', async () => {
+    const { connect, connectClient } = await setup();
+    const { call } = await connectClient((await connect()).token);
+
+    const { organization } = (await call<{ organization: { id: string } }>('create_organization', { name: 'De antes' })).structuredContent;
+    expect((await call<{ contacts: unknown[] }>('list_contacts', { organizationId: organization.id })).structuredContent.contacts).to.eql([]);
   });
 
   test('every read tool of an empty workspace answers', async () => {

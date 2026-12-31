@@ -1,9 +1,11 @@
 import type { z } from 'zod';
 import type { ApiKeyPermission } from './permissions';
 
-// read: nothing changes. write: creates or edits data. destructive: removes data or sends something outside.
-// Clients decide what to do with it: the MCP server turns it into annotations, the assistant asks for approval.
-export type ToolRisk = 'read' | 'write' | 'destructive';
+// read: nothing changes. write: creates or edits something that can be changed back. delete: removes data.
+// send: it is final or it leaves Paqui (issuing an invoice, an email, giving someone access).
+// It decides what people are asked to approve: the MCP server has one tool for each, the assistant shows a card.
+export const TOOL_RISKS = ['read', 'write', 'send', 'delete'] as const;
+export type ToolRisk = (typeof TOOL_RISKS)[number];
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 

@@ -116,7 +116,7 @@ export const priceListTools = [
     name: 'delete_price_list',
     title: 'Delete price list',
     description: 'Archive a price list: its customers go back to the default prices. Existing invoices do not change.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.PRODUCTS.DELETE,
     input: listIdInput,
     run: ({ priceListId }, { api, organizationId }) => api.request('DELETE', listPath(organizationId, priceListId)),

@@ -8,21 +8,25 @@ export function toolResult(data: unknown): CallToolResult {
   };
 }
 
-export async function runTool(operation: () => Promise<unknown>): Promise<CallToolResult> {
+export function errorResult(message: string): CallToolResult {
+  return { isError: true, content: [{ type: 'text', text: message }] };
+}
+
+export async function runTool({ operation, isRead }: { operation: () => Promise<unknown>; isRead: boolean }): Promise<CallToolResult> {
   try {
     return toolResult(await operation());
   }
   catch (error) {
-    const message = error instanceof PaquiApiError
-      ? `Paqui API error (${error.status}): ${error.message}`
-      : error instanceof Error
-        ? error.message
-        : 'Unknown Paqui MCP error';
+    if (error instanceof PaquiApiError) {
+      return errorResult(`Paqui API error (${error.status}): ${error.message}`);
+    }
 
-    return {
-      isError: true,
-      content: [{ type: 'text', text: message }],
-    };
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      // It may have got there, so a change is not repeated blindly: it could be a second invoice
+      return errorResult(isRead ? 'Paqui took too long to answer. Try again.' : 'Paqui took too long to answer, and the change may have been made. Check it before trying again.');
+    }
+
+    return errorResult(error instanceof Error ? error.message : 'Unknown Paqui MCP error');
   }
 }
 

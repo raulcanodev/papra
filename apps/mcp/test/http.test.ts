@@ -81,7 +81,8 @@ test('serves the modular tools over stateless HTTP with request-scoped auth', as
   const upstreamUrl = await listen(upstream);
   t.after(() => closeServer(upstream));
 
-  const { server, baseUrl } = await listenApp({ ...baseConfig(), apiUrl: upstreamUrl });
+  const logs: Record<string, unknown>[] = [];
+  const { server, baseUrl } = await listenApp({ ...baseConfig(), apiUrl: upstreamUrl }, { ...silentLogger, info: (_event, fields) => void logs.push(fields ?? {}) });
   t.after(() => closeServer(server));
 
   const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
@@ -94,15 +95,16 @@ test('serves the modular tools over stateless HTTP with request-scoped auth', as
   const tools = await client.listTools();
   const toolNames = tools.tools.map(tool => tool.name);
 
-  assert.ok(toolNames.includes('list_organizations'));
-  assert.ok(toolNames.includes('list_documents'));
-  assert.ok(toolNames.includes('create_tag'));
-  assert.ok(!toolNames.includes('upload_document'));
-  assert.equal(tools.tools.find(tool => tool.name === 'list_documents')?.annotations?.readOnlyHint, true);
-  assert.equal(tools.tools.find(tool => tool.name === 'remove_tag_from_document')?.annotations?.destructiveHint, true);
+  assert.deepEqual(toolNames, ['paqui_find', 'paqui_read', 'paqui_write', 'paqui_send', 'paqui_delete']);
 
-  const result = await client.callTool({ name: 'list_organizations', arguments: {} });
+  const everything = await client.callTool({ name: 'paqui_find', arguments: {} });
+  const text = (everything.content as { text: string }[])[0]?.text ?? '';
+  assert.ok(text.includes('- list_organizations: '));
+  assert.ok(!text.includes('- upload_document: '));
+
+  const result = await client.callTool({ name: 'paqui_read', arguments: { action: 'list_organizations' } });
   assert.equal(result.isError, undefined);
+  assert.ok(logs.some(fields => fields.toolName === 'paqui_read' && fields.actionName === 'list_organizations'));
   assert.equal(forwardedAuthorization, 'Bearer ppapi_test');
   assert.ok(forwardedRequestId);
 });
@@ -119,8 +121,8 @@ function baseConfig(): McpHttpConfig {
   };
 }
 
-async function listenApp(config: McpHttpConfig) {
-  const server = createHttpApp(config, silentLogger).listen(0, '127.0.0.1');
+async function listenApp(config: McpHttpConfig, logger: Logger = silentLogger) {
+  const server = createHttpApp(config, logger).listen(0, '127.0.0.1');
   return { server, baseUrl: await listeningUrl(server) };
 }
 

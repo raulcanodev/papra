@@ -195,7 +195,7 @@ Reglas que valen para todas:
 
 ## 9. MCP y API (Javier)
 
-**9.1 Todas las tools desde Claude/Cursor.** Javier conecta el MCP con una API key y ve las mismas tools que el asistente.
+**9.1 Todas las tools desde Claude/Cursor.** Javier conecta el MCP con una API key y puede hacer lo mismo que con el asistente: `paqui_find` encuentra cada acción. Las nuevas aparecen sin volver a conectar.
 
 **9.2 Mínimo privilegio.** Crea una key solo con `invoices:read` y `contacts:read`: puede listar, no puede crear ni emitir; el resto de tools falla con 401.
 
@@ -203,7 +203,7 @@ Reglas que valen para todas:
 
 **9.4 Revisión trimestral.** "Prepárame el 303 de Acme": `get_fiscal_profile`, `get_quarterly_taxes`, `list_purchase_invoices` pendientes de categorizar.
 
-**9.5 Anotaciones de riesgo.** Los clientes MCP ven `readOnlyHint` en las lecturas y `destructiveHint` en emitir, enviar y borrar, y piden confirmación según su política.
+**9.5 Anotaciones de riesgo.** Los clientes MCP ven `readOnlyHint` en `paqui_read` y `destructiveHint` en `paqui_send` (emitir, enviar, invitar) y `paqui_delete`, y piden confirmación según su política, con el resumen de lo que se va a hacer.
 
 ---
 

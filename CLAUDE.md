@@ -11,6 +11,12 @@ Every language model call gets its model from `getAiModel({ config, db, feature 
 
 Never import `@ai-sdk/anthropic|openai|google|xai` or pass a model id string to `generateText`/`streamText`/`generateObject` elsewhere: `ai-usage.guard.test.ts` fails.
 
+## MCP: what agents can do
+
+ChatGPT, Claude and the like only see five MCP tools (`paqui_find`, `paqui_read`, `paqui_write`, `paqui_send`, `paqui_delete`). They keep that list from when they connected, so **never rename them, add others or change what they take**: every user would have to connect again.
+
+A new thing that agents can do is a tool of `packages/tool-catalog` (see its README): it is found with `paqui_find` right after the deploy. Its `risk` decides whether the person is asked to approve it: `send` for what is final or reaches other people, `delete` for what removes something.
+
 ## Changelog: Novedades de Paqui
 
 The changelog is [`apps/paqui-client/src/modules/changelog/changelog.md`](apps/paqui-client/src/modules/changelog/changelog.md). Users see what is new in a dialog when they enter the app, once, as if Paqui told them. Any new entry reaches everyone on the next deploy.

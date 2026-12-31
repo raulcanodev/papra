@@ -42,7 +42,7 @@ function describeAction({ definition, args }: { definition: ToolDefinition; args
 
   const summary = `${definition.title}${details === '' ? '' : ` — ${details}`}`;
 
-  return definition.risk === 'destructive' ? `${summary} (cannot be undone)` : summary;
+  return definition.risk === 'send' || definition.risk === 'delete' ? `${summary} (cannot be undone)` : summary;
 }
 
 async function runDefinition({ definition, args, context }: { definition: ToolDefinition; args: unknown; context: OrganizationToolRunContext }) {

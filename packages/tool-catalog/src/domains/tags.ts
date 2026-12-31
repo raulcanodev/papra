@@ -43,7 +43,7 @@ export const tagTools = [
     name: 'remove_tag_from_document',
     title: 'Remove tag from document',
     description: 'Detach a tag from a document. The tag itself is kept and stays on its other documents.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.DOCUMENTS.UPDATE,
     input: { documentId: idSchema('Document ID'), tagId: idSchema('Tag ID') },
     run: ({ documentId, tagId }, { api, organizationId }) => api.request(

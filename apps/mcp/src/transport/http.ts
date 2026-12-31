@@ -195,13 +195,17 @@ function describeMcpOperation(body: unknown): Record<string, string> {
     return {};
   }
 
-  const message = body as { method?: unknown; params?: { name?: unknown } };
+  const message = body as { method?: unknown; params?: { name?: unknown; arguments?: { action?: unknown } } };
   const fields: Record<string, string> = {};
   if (typeof message.method === 'string') {
     fields.mcpMethod = message.method;
   }
   if (message.method === 'tools/call' && typeof message.params?.name === 'string') {
     fields.toolName = message.params.name;
+    // What it ran: the tools are only a few and say little
+    if (typeof message.params.arguments?.action === 'string') {
+      fields.actionName = message.params.arguments.action.slice(0, 100);
+    }
   }
   return fields;
 }

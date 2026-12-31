@@ -92,7 +92,7 @@ export const deliveryNoteTools = [
     name: 'delete_delivery_note',
     title: 'Delete delivery note',
     description: 'Delete a delivery note that is not on an invoice.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.INVOICES.DELETE,
     input: noteIdInput,
     run: ({ deliveryNoteId }, { api, organizationId }) => api.request('DELETE', notePath(organizationId, deliveryNoteId)),

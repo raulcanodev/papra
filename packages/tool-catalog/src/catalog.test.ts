@@ -87,11 +87,14 @@ describe('toolCatalog', () => {
     }
   });
 
-  test('irreversible fiscal actions are flagged destructive', () => {
-    expect(getTool('issue_invoice').risk).toBe('destructive');
-    expect(getTool('send_invoice_email').risk).toBe('destructive');
-    expect(getTool('delete_imported_invoice').risk).toBe('destructive');
-    expect(getTool('delete_contact').risk).toBe('destructive');
+  test('what is final, leaves Paqui or removes something is flagged, so people are asked before it runs', () => {
+    const getNames = (risk: string) => toolCatalog.filter(tool => tool.risk === risk).map(tool => tool.name).toSorted();
+
+    expect(getNames('send')).toEqual(['invite_team_member', 'issue_invoice', 'send_invoice_email', 'send_quarter_to_accountant']);
+    // Both ways, so neither a removal goes unasked nor something else hides among them
+    expect(getNames('delete')).toEqual(toolCatalog.map(tool => tool.name).filter(name => /^(?:delete|remove)_/.test(name)).toSorted());
+    expect(toolCatalog.filter(tool => /^(?:send|issue|invite|email)_/.test(tool.name)).every(tool => tool.risk === 'send')).toBe(true);
+    expect(toolCatalog.filter(tool => /^(?:create|update|set|add|import|convert)_/.test(tool.name)).every(tool => tool.risk === 'write')).toBe(true);
   });
 
   test('read tools never use a write HTTP method', async () => {

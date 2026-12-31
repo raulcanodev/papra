@@ -109,7 +109,7 @@ export const contactTools = [
     name: 'delete_contact',
     title: 'Delete contact',
     description: 'Archive a contact: it disappears from the address book but the invoices already issued to or from it are kept intact.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.CONTACTS.DELETE,
     input: { contactId: idSchema('Contact ID') },
     run: ({ contactId }, { api, organizationId }) => api.request('DELETE', organizationPath(organizationId, `/contacts/${segment(contactId)}`)),

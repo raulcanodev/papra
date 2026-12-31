@@ -211,7 +211,7 @@ export const purchaseTools = [
     name: 'delete_purchase_invoice',
     title: 'Delete received invoice',
     description: 'Permanently delete a received invoice. It disappears from the quarterly tax estimation.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.PURCHASES.DELETE,
     input: purchaseIdInput,
     run: ({ purchaseInvoiceId }, { api, organizationId }) => api.request('DELETE', purchasePath(organizationId, purchaseInvoiceId)),

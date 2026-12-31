@@ -113,7 +113,7 @@ export const productTools = [
     name: 'delete_product',
     title: 'Delete product',
     description: 'Archive a product: it leaves the catalog, existing invoices keep their lines.',
-    risk: 'destructive',
+    risk: 'delete',
     permission: API_KEY_PERMISSIONS.PRODUCTS.DELETE,
     input: { productId: idSchema('Product ID') },
     run: ({ productId }, { api, organizationId }) => api.request('DELETE', organizationPath(organizationId, `/invoicing/products/${segment(productId)}`)),

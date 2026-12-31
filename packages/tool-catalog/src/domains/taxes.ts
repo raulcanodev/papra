@@ -35,7 +35,7 @@ export const taxTools = [
     name: 'send_quarter_to_accountant',
     title: 'Send quarter to accountant',
     description: 'Email the accountant (gestoría) the books of a quarter: the tax estimate plus the issued and received invoices. Goes to the accountant email of the fiscal profile unless you pass another. Sends a real email: confirm the quarter and the address with the user.',
-    risk: 'destructive',
+    risk: 'send',
     permission: API_KEY_PERMISSIONS.INVOICES.UPDATE,
     input: {
       year: z.number().int().min(2000).max(2100),

@@ -24,7 +24,7 @@ export const teamTools = [
     name: 'invite_team_member',
     title: 'Invite team member',
     description: 'Invite someone to the organization by email. They get a real email and, once they accept, ACCESS TO ALL the data of the business: confirm the address and the role with the user.',
-    risk: 'destructive',
+    risk: 'send',
     permission: API_KEY_PERMISSIONS.ORGANIZATIONS.UPDATE,
     input: {
       email: z.string().trim().email(),

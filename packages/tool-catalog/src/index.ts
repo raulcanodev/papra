@@ -14,4 +14,5 @@ export type {
   ToolRisk,
   ToolRunContext,
 } from './tool-definition';
+export { TOOL_RISKS } from './tool-definition';
 export { amountToMinor, bpsToPercent, minorToAmount, percentToBps, quantityToMillis } from './units';
